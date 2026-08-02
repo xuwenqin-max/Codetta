@@ -1,0 +1,50 @@
+import { createHash } from 'node:crypto';
+import * as vscode from 'vscode';
+import type { ReaderLevel } from '../core/types';
+import type { FilePolicyOptions } from './privacy';
+
+export interface ReaderConfiguration extends FilePolicyOptions {
+  readonly enabled: boolean;
+  readonly level: ReaderLevel;
+  readonly language: string;
+  readonly provider: 'local' | 'openai-compatible';
+  readonly baseUrl: string;
+  readonly model: string;
+  readonly timeoutMs: number;
+  readonly density: number;
+  readonly presentation: 'stacked' | 'inline';
+}
+
+export function readConfiguration(): ReaderConfiguration {
+  const config = vscode.workspace.getConfiguration('codetta');
+  return {
+    enabled: config.get<boolean>('enabled', true),
+    level: clampLevel(config.get<number>('level', 4)),
+    language: resolveExplanationLanguage(config.get<string>('explanationLanguage', 'zh-CN')),
+    provider: config.get<'local' | 'openai-compatible'>('provider', 'local'),
+    baseUrl: config.get<string>('providerBaseUrl', 'https://api.openai.com/v1').trim(),
+    model: config.get<string>('providerModel', 'gpt-4.1-mini').trim(),
+    timeoutMs: Math.max(3_000, Math.min(120_000, config.get<number>('providerTimeoutMs', 30_000))),
+    density: Math.max(0.4, Math.min(1.6, config.get<number>('density', 1))),
+    presentation: config.get<'stacked' | 'inline'>('presentation', 'stacked'),
+    explainTests: config.get<boolean>('explainTests', true),
+    explainDocumentation: config.get<boolean>('explainDocumentation', false),
+    explainVendor: config.get<boolean>('explainVendor', false),
+  };
+}
+
+export function resolveExplanationLanguage(configured: string): string {
+  if (configured !== 'auto') {
+    return configured;
+  }
+  return vscode.env.language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+}
+
+export function workspaceIdentity(): string {
+  const roots = vscode.workspace.workspaceFolders?.map((folder) => folder.uri.toString()).sort() ?? [];
+  return createHash('sha256').update(roots.join('|') || 'no-workspace').digest('hex').slice(0, 16);
+}
+
+function clampLevel(value: number): ReaderLevel {
+  return Math.max(1, Math.min(5, Math.round(value))) as ReaderLevel;
+}

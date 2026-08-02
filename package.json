@@ -1,0 +1,364 @@
+{
+  "name": "codetta",
+  "displayName": "Codetta",
+  "description": "An adaptive, non-invasive code understanding layer for unfamiliar projects.",
+  "version": "0.1.0",
+  "publisher": "xuwenqin-max",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xuwenqin-max/Codetta.git"
+  },
+  "homepage": "https://github.com/xuwenqin-max/Codetta#readme",
+  "bugs": {
+    "url": "https://github.com/xuwenqin-max/Codetta/issues"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Education",
+    "Other"
+  ],
+  "keywords": [
+    "code explanation",
+    "code understanding",
+    "onboarding",
+    "learning",
+    "ai"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "codetta.toggle",
+        "title": "Codetta: Toggle Reader",
+        "category": "Codetta",
+        "icon": "$(book)"
+      },
+      {
+        "command": "codetta.refresh",
+        "title": "Codetta: Refresh Explanations",
+        "category": "Codetta",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "codetta.explainHere",
+        "title": "Codetta: Explain This Line",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.explainSelection",
+        "title": "Codetta: Explain Selection",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.deeper",
+        "title": "Codetta: Explain More Deeply",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.simpler",
+        "title": "Codetta: Explain More Simply",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.moreLikeThis",
+        "title": "Codetta: Explain More Like This",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.lessLikeThis",
+        "title": "Codetta: Explain Less Like This",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.alwaysCategory",
+        "title": "Codetta: Always Explain This Kind",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.hideCategory",
+        "title": "Codetta: Never Explain This Kind",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.hideThis",
+        "title": "Codetta: Hide This Explanation",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.undoPreference",
+        "title": "Codetta: Undo Reader Preference",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.resetPreferences",
+        "title": "Codetta: Reset Reader Preferences…",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.selectLevel",
+        "title": "Codetta: Select Explanation Level",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.selectLanguage",
+        "title": "Codetta: Select Explanation Language",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.configureProvider",
+        "title": "Codetta: Configure AI Provider",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.testConnection",
+        "title": "Codetta: Test AI Connection",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.generateOverview",
+        "title": "Codetta: Generate Project Overview",
+        "category": "Codetta",
+        "icon": "$(map)"
+      },
+      {
+        "command": "codetta.openPreferences",
+        "title": "Codetta: My Reader Preferences",
+        "category": "Codetta",
+        "icon": "$(settings-gear)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "codetta.explainHere",
+        "key": "ctrl+alt+e",
+        "mac": "cmd+alt+e",
+        "when": "editorTextFocus"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "codetta.explainHere",
+          "group": "codetta@1",
+          "when": "editorTextFocus && !editorHasSelection"
+        },
+        {
+          "command": "codetta.explainSelection",
+          "group": "codetta@1",
+          "when": "editorTextFocus && editorHasSelection"
+        },
+        {
+          "command": "codetta.deeper",
+          "group": "codetta@2",
+          "when": "editorTextFocus && codetta.enabled"
+        },
+        {
+          "command": "codetta.simpler",
+          "group": "codetta@2",
+          "when": "editorTextFocus && codetta.enabled"
+        },
+        {
+          "command": "codetta.moreLikeThis",
+          "group": "codetta@3",
+          "when": "editorTextFocus && codetta.enabled"
+        },
+        {
+          "command": "codetta.lessLikeThis",
+          "group": "codetta@3",
+          "when": "editorTextFocus && codetta.enabled"
+        },
+        {
+          "command": "codetta.alwaysCategory",
+          "group": "codetta@4",
+          "when": "editorTextFocus && codetta.enabled"
+        },
+        {
+          "command": "codetta.hideCategory",
+          "group": "codetta@4",
+          "when": "editorTextFocus && codetta.enabled"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "codetta.refresh",
+          "when": "view == codetta.overview",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codetta.generateOverview",
+          "when": "view == codetta.overview",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codetta",
+          "title": "Codetta",
+          "icon": "media/codetta.svg"
+        }
+      ]
+    },
+    "views": {
+      "codetta": [
+        {
+          "id": "codetta.overview",
+          "name": "Code Understanding"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "codetta.overview",
+        "contents": "Codetta adds a quiet understanding layer without changing your files.\n[Explain current line](command:codetta.explainHere)\n[Configure AI](command:codetta.configureProvider)"
+      }
+    ],
+    "colors": [
+      {
+        "id": "codetta.inlineExplanationForeground",
+        "description": "Foreground color for Codetta inline explanations.",
+        "defaults": {
+          "dark": "#D9A9B8B8",
+          "light": "#85566ACC",
+          "highContrast": "#FFFFFF"
+        }
+      },
+      {
+        "id": "codetta.warningForeground",
+        "description": "Foreground color for Codetta understanding warnings.",
+        "defaults": {
+          "dark": "#E8BE73",
+          "light": "#875F10",
+          "highContrast": "#FFFF00"
+        }
+      }
+    ],
+    "configuration": {
+      "title": "Codetta",
+      "properties": {
+        "codetta.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show Codetta's non-invasive code explanations."
+        },
+        "codetta.level": {
+          "type": "integer",
+          "enum": [1, 2, 3, 4, 5],
+          "enumDescriptions": [
+            "Expert — project-specific and high-value insights only.",
+            "Experienced — key flow, effects, and design reasons.",
+            "Developer — framework and less-obvious language behavior.",
+            "Beginner-friendly — broader behavior and data flow.",
+            "Learning — teaching detail, still filtered for value."
+          ],
+          "default": 4,
+          "description": "Base explanation level. Personal preferences refine it over time."
+        },
+        "codetta.explanationLanguage": {
+          "type": "string",
+          "enum": ["auto", "zh-CN", "en", "zh-TW", "ja", "ko", "es", "fr", "de"],
+          "default": "zh-CN",
+          "description": "Language used for generated explanations."
+        },
+        "codetta.provider": {
+          "type": "string",
+          "enum": ["local", "openai-compatible"],
+          "enumDescriptions": [
+            "Private local preview using deterministic structural explanations.",
+            "Your own OpenAI-compatible endpoint and API key."
+          ],
+          "default": "local",
+          "description": "Explanation provider. API keys are stored separately in VS Code Secret Storage."
+        },
+        "codetta.providerBaseUrl": {
+          "type": "string",
+          "default": "https://api.openai.com/v1",
+          "description": "Base URL for an OpenAI-compatible provider."
+        },
+        "codetta.providerModel": {
+          "type": "string",
+          "default": "gpt-4.1-mini",
+          "description": "Model ID for the OpenAI-compatible provider."
+        },
+        "codetta.providerTimeoutMs": {
+          "type": "integer",
+          "default": 30000,
+          "minimum": 3000,
+          "maximum": 120000,
+          "description": "Provider request timeout in milliseconds."
+        },
+        "codetta.density": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0.4,
+          "maximum": 1.6,
+          "description": "Advanced: controls how many worthwhile explanation locations are shown."
+        },
+        "codetta.presentation": {
+          "type": "string",
+          "enum": ["stacked", "inline"],
+          "enumDescriptions": [
+            "Show each explanation on its own quiet CodeLens row, closest to an immersive bilingual reading layout.",
+            "Show explanations after source lines; long lines fall back to a gutter marker."
+          ],
+          "default": "stacked",
+          "description": "How explanations are placed around source code."
+        },
+        "codetta.appearance": {
+          "type": "string",
+          "enum": ["auto", "light", "dark"],
+          "default": "auto",
+          "description": "Appearance for Codetta-owned views. Inline explanations always coordinate with the editor theme."
+        },
+        "codetta.accent": {
+          "type": "string",
+          "enum": ["rose-mist", "lilac-veil", "azure-glass", "neutral"],
+          "default": "rose-mist",
+          "description": "Low-saturation accent used by Codetta-owned views."
+        },
+        "codetta.explainTests": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow inline explanations in test files."
+        },
+        "codetta.explainDocumentation": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow inline explanations in Markdown and documentation files."
+        },
+        "codetta.explainVendor": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow inline explanations in detected vendor or generated code."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -w -p .",
+    "lint": "tsc -p . --noEmit",
+    "test": "npm run compile && node --test --test-isolation=none out/test/*.test.js",
+    "check": "npm run lint && npm test",
+    "package": "npm run check && vsce package --no-dependencies",
+    "vscode:prepublish": "npm run compile"
+  },
+  "devDependencies": {
+    "@types/node": "18.19.130",
+    "@types/vscode": "1.85.0",
+    "@vscode/vsce": "3.6.2",
+    "typescript": "5.9.3"
+  }
+}

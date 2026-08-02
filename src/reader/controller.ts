@@ -1,0 +1,314 @@
+import * as vscode from 'vscode';
+import type {
+  Explanation,
+  ExplanationCandidate,
+  ExplanationProvider,
+  KnowledgeCategory,
+} from '../core/types';
+import { analyzeText, createInstantCandidate } from './analyzer';
+import { ExplanationRenderer } from './renderer';
+import { ExplanationCache } from '../services/cache';
+import { readConfiguration, workspaceIdentity } from '../services/configuration';
+import { PreferenceStore, type PreferenceContext } from '../services/preferences';
+import { canExplainInline, canSendToExternalProvider } from '../services/privacy';
+import { LocalExplanationProvider, ProviderError } from '../services/providers';
+
+interface RefreshOptions {
+  readonly manual?: boolean;
+  readonly forceProvider?: boolean;
+  readonly lineRange?: vscode.Range;
+}
+
+export type ReaderState = 'idle' | 'analyzing' | 'ready' | 'disabled' | 'unavailable';
+
+export class ReaderController implements vscode.Disposable {
+  private readonly disposables: vscode.Disposable[] = [];
+  private readonly hiddenByDocument = new Map<string, Set<string>>();
+  private readonly stateEmitter = new vscode.EventEmitter<ReaderState>();
+  private refreshTimer: NodeJS.Timeout | undefined;
+  private currentAbort: AbortController | undefined;
+  private generation = 0;
+  private state: ReaderState = 'idle';
+
+  readonly onDidChangeState = this.stateEmitter.event;
+
+  constructor(
+    private readonly renderer: ExplanationRenderer,
+    private readonly preferences: PreferenceStore,
+    private readonly cache: ExplanationCache,
+    private readonly providerFor: (id: string) => ExplanationProvider,
+    private readonly output: vscode.OutputChannel,
+  ) {
+    this.disposables.push(
+      vscode.window.onDidChangeActiveTextEditor(() => void this.refresh()),
+      vscode.window.onDidChangeTextEditorVisibleRanges(() => this.scheduleRefresh(180)),
+      vscode.workspace.onDidChangeTextDocument((event) => this.onDocumentChanged(event)),
+      vscode.workspace.onDidChangeConfiguration((event) => {
+        if (event.affectsConfiguration('codetta')) void this.refresh({ forceProvider: true });
+      }),
+      this.preferences.onDidChange(() => void this.refresh({ forceProvider: true })),
+      this.stateEmitter,
+    );
+  }
+
+  dispose(): void {
+    if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    this.currentAbort?.abort();
+    for (const disposable of this.disposables) disposable.dispose();
+  }
+
+  get currentState(): ReaderState {
+    return this.state;
+  }
+
+  async refresh(options: RefreshOptions = {}): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    const config = readConfiguration();
+    if (!editor || !config.enabled) {
+      this.renderer.clear(editor);
+      this.setState(config.enabled ? 'idle' : 'disabled');
+      return;
+    }
+    if (!canExplainInline(editor.document.uri.fsPath, editor.document.languageId, config)) {
+      this.renderer.clear(editor);
+      this.setState('unavailable');
+      return;
+    }
+
+    const document = editor.document;
+    const requestedVersion = document.version;
+    const run = ++this.generation;
+    this.currentAbort?.abort();
+    const abort = new AbortController();
+    this.currentAbort = abort;
+    this.setState('analyzing');
+
+    const range = options.lineRange ?? visibleDocumentRange(editor);
+    const startLine = Math.max(0, range.start.line - 12);
+    const endLine = Math.min(document.lineCount - 1, range.end.line + 12, startLine + 219);
+    const contextRange = new vscode.Range(startLine, 0, endLine, document.lineAt(endLine).text.length);
+    const context = document.getText(contextRange);
+    const preferenceContext = this.preferenceContext(document);
+    const hidden = this.hiddenByDocument.get(document.uri.toString());
+    const forcedLines = options.lineRange ? lineSet(options.lineRange) : undefined;
+    let candidates = [...analyzeText(context, document.languageId, {
+      level: config.level,
+      density: config.density,
+      categoryAdjustments: this.preferences.getAdjustments(preferenceContext),
+      alwaysCategories: this.preferences.getAlwaysCategories(),
+      suppressedCategories: this.preferences.getSuppressedCategories(),
+      forceLines: forcedLines,
+      hiddenIds: hidden,
+    }, startLine)];
+
+    if (forcedLines) {
+      candidates = addInstantFallbacks(document, candidates, forcedLines, hidden);
+    }
+    if (candidates.length === 0) {
+      this.renderer.set(editor, []);
+      this.setState('ready');
+      return;
+    }
+
+    let provider = this.providerFor(config.provider);
+    if (provider.id !== 'local' && !canSendToExternalProvider(document.uri.fsPath)) {
+      provider = new LocalExplanationProvider();
+      if (options.manual) {
+        void vscode.window.showInformationMessage('此文件可能包含敏感信息，Codetta 已自动改用本地解释。');
+      }
+    }
+    const request = {
+      documentUri: document.uri.toString(),
+      languageId: document.languageId,
+      documentVersion: requestedVersion,
+      level: config.level,
+      targetLanguage: config.language,
+      contextStartLine: startLine,
+      context,
+      candidates,
+      mode: options.lineRange ? 'selection' as const : 'reader' as const,
+    };
+    const cacheKey = this.cache.keyFor(request, provider.id);
+
+    try {
+      let explanations = !options.forceProvider ? this.cache.get(cacheKey) : undefined;
+      if (!explanations) {
+        explanations = await provider.explain(request, abort.signal);
+        if (!abort.signal.aborted) await this.cache.set(cacheKey, explanations);
+      }
+      if (abort.signal.aborted || run !== this.generation || document.version !== requestedVersion) return;
+      const visibleExplanations = explanations.filter((item) => !hidden?.has(item.id));
+      const merged = options.lineRange
+        ? mergeExplanations(this.renderer.getItems(document.uri), visibleExplanations)
+        : visibleExplanations;
+      this.renderer.set(editor, merged);
+      this.setState('ready');
+    } catch (error) {
+      if (abort.signal.aborted || run !== this.generation) return;
+      this.setState('unavailable');
+      const message = error instanceof ProviderError ? error.message : `解释生成失败：${safeMessage(error)}`;
+      this.output.appendLine(`[${new Date().toISOString()}] ${message}`);
+      if (options.manual) void vscode.window.showWarningMessage(message, '配置 AI').then((choice) => {
+        if (choice) void vscode.commands.executeCommand('codetta.configureProvider');
+      });
+    }
+  }
+
+  async explainHere(): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) return;
+    const line = editor.selection.active.line;
+    await this.refresh({ manual: true, forceProvider: true, lineRange: new vscode.Range(line, 0, line, editor.document.lineAt(line).text.length) });
+  }
+
+  async explainSelection(): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) return;
+    const range = editor.selection.isEmpty
+      ? new vscode.Range(editor.selection.active.line, 0, editor.selection.active.line, editor.document.lineAt(editor.selection.active.line).text.length)
+      : editor.selection;
+    await this.refresh({ manual: true, forceProvider: true, lineRange: range });
+  }
+
+  adjustDepth(id: string | undefined, delta: -1 | 1): void {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) return;
+    const explanation = this.findCurrent(editor, id);
+    if (!explanation) {
+      void vscode.window.showInformationMessage('当前行还没有 Codetta 解释。可先运行“解释这一处”。');
+      return;
+    }
+    this.renderer.setDepth(editor, explanation.id, delta);
+  }
+
+  async adjustPreference(id: string | undefined, delta: -1 | 1): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) return;
+    const explanation = this.findCurrent(editor, id);
+    if (!explanation) {
+      void vscode.window.showInformationMessage('当前行还没有可用于学习偏好的解释。');
+      return;
+    }
+    const value = await this.preferences.adjust(
+      explanation.category,
+      delta,
+      'global',
+      this.preferenceContext(editor.document),
+    );
+    const action = delta > 0 ? '多讲' : '少讲';
+    const undo = await vscode.window.showInformationMessage(`已设置：${action}这类（当前权重 ${value > 0 ? '+' : ''}${value}）`, '撤销');
+    if (undo) await this.undoPreference();
+  }
+
+  async setCategoryRule(id: string | undefined, rule: 'always' | 'never'): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) return;
+    const explanation = this.findCurrent(editor, id);
+    if (!explanation) {
+      void vscode.window.showInformationMessage('当前行还没有可用于设置类别规则的解释。');
+      return;
+    }
+    await this.preferences.setRule(explanation.category, rule);
+    const label = rule === 'always' ? '始终解释这类' : '不再解释这类';
+    const undo = await vscode.window.showInformationMessage(`已设置：${label}。`, '撤销');
+    if (undo) await this.undoPreference();
+  }
+
+  hide(id: string | undefined): void {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) return;
+    const explanation = this.findCurrent(editor, id);
+    if (!explanation) return;
+    const key = editor.document.uri.toString();
+    const hidden = this.hiddenByDocument.get(key) ?? new Set<string>();
+    hidden.add(explanation.id);
+    this.hiddenByDocument.set(key, hidden);
+    this.renderer.set(editor, this.renderer.getItems(editor.document.uri).filter((item) => item.id !== explanation.id));
+  }
+
+  async undoPreference(): Promise<void> {
+    const description = await this.preferences.undo();
+    void vscode.window.showInformationMessage(description ? '已撤销最近一次长期阅读偏好调整。' : '没有可撤销的阅读偏好调整。');
+  }
+
+  private findCurrent(editor: vscode.TextEditor, id?: string): Explanation | undefined {
+    return this.renderer.findAt(editor, editor.selection.active.line, id);
+  }
+
+  private preferenceContext(document: vscode.TextDocument): PreferenceContext {
+    return {
+      languageId: document.languageId,
+      projectKey: workspaceIdentity(),
+      fileUri: document.uri.toString(),
+    };
+  }
+
+  private onDocumentChanged(event: vscode.TextDocumentChangeEvent): void {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || event.document !== editor.document) return;
+    for (const change of event.contentChanges) {
+      this.renderer.removeLines(editor, change.range.start.line, Math.max(change.range.end.line, change.range.start.line));
+    }
+    this.scheduleRefresh(650);
+  }
+
+  private scheduleRefresh(delay: number): void {
+    if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    this.refreshTimer = setTimeout(() => void this.refresh(), delay);
+  }
+
+  private setState(state: ReaderState): void {
+    if (state === this.state) return;
+    this.state = state;
+    this.stateEmitter.fire(state);
+  }
+}
+
+function visibleDocumentRange(editor: vscode.TextEditor): vscode.Range {
+  const ranges = editor.visibleRanges;
+  if (ranges.length === 0) {
+    const end = Math.min(editor.document.lineCount - 1, 100);
+    return new vscode.Range(0, 0, end, editor.document.lineAt(end).text.length);
+  }
+  const start = Math.min(...ranges.map((range) => range.start.line));
+  const end = Math.max(...ranges.map((range) => range.end.line));
+  return new vscode.Range(start, 0, end, editor.document.lineAt(end).text.length);
+}
+
+function lineSet(range: vscode.Range): ReadonlySet<number> {
+  const result = new Set<number>();
+  for (let line = range.start.line; line <= range.end.line; line += 1) result.add(line);
+  return result;
+}
+
+function addInstantFallbacks(
+  document: vscode.TextDocument,
+  candidates: readonly ExplanationCandidate[],
+  lines: ReadonlySet<number>,
+  hidden?: ReadonlySet<string>,
+): ExplanationCandidate[] {
+  const result = [...candidates];
+  for (const line of lines) {
+    if (line < 0 || line >= document.lineCount || result.some((candidate) => candidate.line === line)) continue;
+    const code = document.lineAt(line).text;
+    if (!code.trim()) continue;
+    const candidate = createInstantCandidate(code, line);
+    if (!hidden?.has(candidate.id)) result.push(candidate);
+  }
+  return result;
+}
+
+function safeMessage(error: unknown): string {
+  return error instanceof Error ? error.message : '未知错误';
+}
+
+function mergeExplanations(
+  existing: readonly Explanation[],
+  incoming: readonly Explanation[],
+): readonly Explanation[] {
+  const replacedLines = new Set(incoming.map((item) => item.line));
+  return [
+    ...existing.filter((item) => !replacedLines.has(item.line)),
+    ...incoming,
+  ].sort((left, right) => left.line - right.line || left.id.localeCompare(right.id));
+}
