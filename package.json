@@ -2,7 +2,7 @@
   "name": "codetta",
   "displayName": "Codetta",
   "description": "An adaptive, non-invasive code understanding layer for unfamiliar projects.",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "publisher": "xuwenqin-max",
   "repository": {
     "type": "git",
@@ -12,8 +12,12 @@
   "bugs": {
     "url": "https://github.com/xuwenqin-max/Codetta/issues"
   },
-  "license": "UNLICENSED",
-  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "icon": "media/codetta.png",
+  "galleryBanner": {
+    "color": "#DDB4C2",
+    "theme": "light"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -40,102 +44,142 @@
     "commands": [
       {
         "command": "codetta.toggle",
-        "title": "Codetta: Toggle Reader",
+        "title": "Toggle Reader",
         "category": "Codetta",
         "icon": "$(book)"
       },
       {
         "command": "codetta.refresh",
-        "title": "Codetta: Refresh Explanations",
+        "title": "Refresh Explanations",
         "category": "Codetta",
         "icon": "$(refresh)"
       },
       {
         "command": "codetta.explainHere",
-        "title": "Codetta: Explain This Line",
+        "title": "Explain This Line",
         "category": "Codetta"
       },
       {
         "command": "codetta.explainSelection",
-        "title": "Codetta: Explain Selection",
+        "title": "Explain Selection",
         "category": "Codetta"
       },
       {
         "command": "codetta.deeper",
-        "title": "Codetta: Explain More Deeply",
+        "title": "Explain More Deeply",
         "category": "Codetta"
       },
       {
         "command": "codetta.simpler",
-        "title": "Codetta: Explain More Simply",
+        "title": "Explain More Simply",
         "category": "Codetta"
       },
       {
         "command": "codetta.moreLikeThis",
-        "title": "Codetta: Explain More Like This",
+        "title": "Explain More Like This",
         "category": "Codetta"
       },
       {
         "command": "codetta.lessLikeThis",
-        "title": "Codetta: Explain Less Like This",
+        "title": "Explain Less Like This",
         "category": "Codetta"
       },
       {
         "command": "codetta.alwaysCategory",
-        "title": "Codetta: Always Explain This Kind",
+        "title": "Always Explain This Kind",
         "category": "Codetta"
       },
       {
         "command": "codetta.hideCategory",
-        "title": "Codetta: Never Explain This Kind",
+        "title": "Never Explain This Kind",
         "category": "Codetta"
       },
       {
         "command": "codetta.hideThis",
-        "title": "Codetta: Hide This Explanation",
+        "title": "Hide This Explanation",
         "category": "Codetta"
       },
       {
         "command": "codetta.undoPreference",
-        "title": "Codetta: Undo Reader Preference",
+        "title": "Undo Reader Preference",
         "category": "Codetta"
       },
       {
         "command": "codetta.resetPreferences",
-        "title": "Codetta: Reset Reader Preferences…",
+        "title": "Reset Reader Preferences…",
         "category": "Codetta"
       },
       {
         "command": "codetta.selectLevel",
-        "title": "Codetta: Select Explanation Level",
+        "title": "Select Explanation Level",
         "category": "Codetta"
       },
       {
         "command": "codetta.selectLanguage",
-        "title": "Codetta: Select Explanation Language",
+        "title": "Select Explanation Language",
         "category": "Codetta"
       },
       {
         "command": "codetta.configureProvider",
-        "title": "Codetta: Configure AI Provider",
+        "title": "Configure AI Provider",
         "category": "Codetta"
       },
       {
         "command": "codetta.testConnection",
-        "title": "Codetta: Test AI Connection",
+        "title": "Test AI Connection",
         "category": "Codetta"
       },
       {
         "command": "codetta.generateOverview",
-        "title": "Codetta: Generate Project Overview",
+        "title": "Generate Project Overview",
         "category": "Codetta",
         "icon": "$(map)"
       },
       {
         "command": "codetta.openPreferences",
-        "title": "Codetta: My Reader Preferences",
+        "title": "My Reader Preferences",
         "category": "Codetta",
         "icon": "$(settings-gear)"
+      },
+      {
+        "command": "codetta.runOnboarding",
+        "title": "Run Quick Setup",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.quickActions",
+        "title": "Quick Actions",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.configureCurrentFile",
+        "title": "Configure Current File",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.selectAppearance",
+        "title": "Select Appearance",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.selectAccent",
+        "title": "Select Accent",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.clearCache",
+        "title": "Clear Explanation Cache",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.deleteApiKey",
+        "title": "Delete Saved API Key",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.openSettings",
+        "title": "Open All Settings",
+        "category": "Codetta"
       }
     ],
     "keybindings": [
@@ -192,12 +236,12 @@
       "view/title": [
         {
           "command": "codetta.refresh",
-          "when": "view == codetta.overview",
+          "when": "view == codetta.dashboard",
           "group": "navigation@1"
         },
         {
           "command": "codetta.generateOverview",
-          "when": "view == codetta.overview",
+          "when": "view == codetta.dashboard",
           "group": "navigation@2"
         }
       ]
@@ -214,17 +258,12 @@
     "views": {
       "codetta": [
         {
-          "id": "codetta.overview",
-          "name": "Code Understanding"
+          "id": "codetta.dashboard",
+          "name": "Code Understanding",
+          "type": "webview"
         }
       ]
     },
-    "viewsWelcome": [
-      {
-        "view": "codetta.overview",
-        "contents": "Codetta adds a quiet understanding layer without changing your files.\n[Explain current line](command:codetta.explainHere)\n[Configure AI](command:codetta.configureProvider)"
-      }
-    ],
     "colors": [
       {
         "id": "codetta.inlineExplanationForeground",
@@ -266,6 +305,23 @@
           "default": 4,
           "description": "Base explanation level. Personal preferences refine it over time."
         },
+        "codetta.depth": {
+          "type": "integer",
+          "enum": [1, 2, 3],
+          "enumDescriptions": [
+            "One very simple sentence.",
+            "A concise explanation of behavior and intent.",
+            "A deeper explanation with consequences and caveats."
+          ],
+          "default": 2,
+          "description": "Default explanation depth, independent from how many explanations are shown."
+        },
+        "codetta.uiLanguage": {
+          "type": "string",
+          "enum": ["auto", "zh-CN", "en"],
+          "default": "auto",
+          "description": "Language for Codetta-owned interface text."
+        },
         "codetta.explanationLanguage": {
           "type": "string",
           "enum": ["auto", "zh-CN", "en", "zh-TW", "ja", "ko", "es", "fr", "de"],
@@ -274,9 +330,10 @@
         },
         "codetta.provider": {
           "type": "string",
-          "enum": ["local", "openai-compatible"],
+          "enum": ["local", "editor-ai", "openai-compatible"],
           "enumDescriptions": [
-            "Private local preview using deterministic structural explanations.",
+            "Private local structural explanations.",
+            "Use a language model made available to extensions by the current editor.",
             "Your own OpenAI-compatible endpoint and API key."
           ],
           "default": "local",
@@ -305,6 +362,11 @@
           "minimum": 0.4,
           "maximum": 1.6,
           "description": "Advanced: controls how many worthwhile explanation locations are shown."
+        },
+        "codetta.cacheEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Reuse matching explanations from private extension storage to reduce latency and model cost."
         },
         "codetta.presentation": {
           "type": "string",

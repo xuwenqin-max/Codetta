@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { categoryLabels } from '../core/labels';
+import { mapExplanationsThroughChanges } from './changeMapping';
 import type { Explanation } from '../core/types';
 
 const hoverCommands = [
@@ -74,6 +75,20 @@ export class ExplanationRenderer implements vscode.Disposable, vscode.CodeLensPr
     this.codeLensEmitter.fire();
   }
 
+  applyDocumentChanges(editor: vscode.TextEditor, changes: readonly vscode.TextDocumentContentChangeEvent[]): void {
+    const key = editor.document.uri.toString();
+    const current = this.explanations.get(key) ?? [];
+    const moved = mapExplanationsThroughChanges(current, changes.map((change) => ({
+      startLine: change.range.start.line,
+      endLine: change.range.end.line,
+      insertedLineCount: change.text.split(/\r?\n/).length - 1,
+      emptyRange: change.range.isEmpty,
+    })));
+    this.explanations.set(key, moved);
+    this.apply(editor, moved);
+    this.codeLensEmitter.fire();
+  }
+
   findAt(editor: vscode.TextEditor, line: number, id?: string): Explanation | undefined {
     const items = this.explanations.get(editor.document.uri.toString()) ?? [];
     return id ? items.find((item) => item.id === id) : items.find((item) => line >= item.line && line <= item.endLine);
@@ -94,7 +109,7 @@ export class ExplanationRenderer implements vscode.Disposable, vscode.CodeLensPr
     const items = this.explanations.get(document.uri.toString()) ?? [];
     return items.map((item) => {
       const text = this.codeLensText(item);
-      const command = this.depths.get(item.id) === 1 ? 'codetta.simpler' : 'codetta.deeper';
+      const command = this.effectiveDepth(item.id) >= 3 ? 'codetta.simpler' : 'codetta.deeper';
       const title = `${item.warning ? '⚠' : '⟡'} ${truncate(text.replace(/\s+/g, ' '), 190)}`;
       return new vscode.CodeLens(new vscode.Range(item.line, 0, item.line, 0), {
         title,
@@ -124,9 +139,7 @@ export class ExplanationRenderer implements vscode.Disposable, vscode.CodeLensPr
         renderOptions: stacked || longSourceLine ? undefined : {
           after: {
             contentText: `  ⟡ ${this.displayText(item, textLine.text)}`,
-            color: new vscode.ThemeColor(item.warning
-              ? 'codetta.warningForeground'
-              : 'codetta.inlineExplanationForeground'),
+             color: item.warning ? new vscode.ThemeColor('codetta.warningForeground') : accentColor(),
             fontStyle: item.warning ? 'normal' : 'italic',
             fontWeight: item.warning ? '600' : 'normal',
             margin: '0 0 0 1.35rem',
@@ -143,22 +156,27 @@ export class ExplanationRenderer implements vscode.Disposable, vscode.CodeLensPr
   }
 
   private codeLensText(item: Explanation): string {
-    const depth = this.depths.get(item.id) ?? 0;
-    if (depth > 0) return item.detail;
-    if (depth < 0) return item.summary.split(/[；;。.!]/)[0] ?? item.summary;
+    const depth = this.effectiveDepth(item.id);
+    if (depth >= 3) return item.detail;
+    if (depth <= 1) return item.summary.split(/[；;。.!]/)[0] ?? item.summary;
     return item.summary;
   }
 
   private displayText(item: Explanation, sourceLine: string): string {
-    const depth = this.depths.get(item.id) ?? 0;
-    const desired = depth > 0
+    const depth = this.effectiveDepth(item.id);
+    const desired = depth >= 3
       ? item.detail.replace(/\s+/g, ' ')
-      : depth < 0
+      : depth <= 1
         ? item.summary.split(/[；;。.!]/)[0] ?? item.summary
         : item.summary.replace(/\s+/g, ' ');
     const availableColumns = Math.max(14, 84 - visualColumns(sourceLine) - 5);
     if (availableColumns <= 16) return item.warning ? '查看警告' : '查看解释';
     return truncateColumns(desired, availableColumns);
+  }
+
+  private effectiveDepth(id: string): number {
+    const configured = vscode.workspace.getConfiguration('codetta').get<number>('depth', 2);
+    return Math.max(1, Math.min(3, configured + (this.depths.get(id) ?? 0)));
   }
 
   private hover(item: Explanation): vscode.MarkdownString {
@@ -225,4 +243,21 @@ function visualColumns(value: string): number {
 
 function presentationMode(): 'stacked' | 'inline' {
   return vscode.workspace.getConfiguration('codetta').get<'stacked' | 'inline'>('presentation', 'stacked');
+}
+
+function accentColor(): string | vscode.ThemeColor {
+  const kind = vscode.window.activeColorTheme.kind;
+  if (kind === vscode.ColorThemeKind.HighContrast || kind === vscode.ColorThemeKind.HighContrastLight) {
+    return new vscode.ThemeColor('codetta.inlineExplanationForeground');
+  }
+  const accent = vscode.workspace.getConfiguration('codetta').get<string>('accent', 'rose-mist');
+  const dark = kind === vscode.ColorThemeKind.Dark;
+  const palette: Readonly<Record<string, readonly [string, string]>> = {
+    'rose-mist': ['#8B5369D8', '#E3A6B9C8'],
+    'lilac-veil': ['#6F5B8DD8', '#C7AFE8C8'],
+    'azure-glass': ['#3E688ED8', '#8BBDE5C8'],
+    neutral: ['#5F6368D8', '#B8BCC2C8'],
+  };
+  const colors = palette[accent] ?? palette['rose-mist']!;
+  return dark ? colors[1] : colors[0];
 }

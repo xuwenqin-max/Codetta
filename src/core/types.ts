@@ -1,4 +1,6 @@
 export type ReaderLevel = 1 | 2 | 3 | 4 | 5;
+export type ExplanationDepth = 1 | 2 | 3;
+export type ProviderId = 'local' | 'editor-ai' | 'openai-compatible';
 
 export type KnowledgeCategory =
   | 'syntax'
@@ -70,6 +72,7 @@ export interface ExplanationRequest {
   readonly languageId: string;
   readonly documentVersion: number;
   readonly level: ReaderLevel;
+  readonly depth: ExplanationDepth;
   readonly targetLanguage: string;
   readonly contextStartLine: number;
   readonly context: string;
@@ -77,10 +80,37 @@ export interface ExplanationRequest {
   readonly mode: 'reader' | 'selection' | 'project';
 }
 
+export interface ProjectEvidence {
+  readonly relativePath: string;
+  readonly reason: string;
+  readonly line?: number;
+  readonly excerpt?: string;
+}
+
+export interface ProjectModule {
+  readonly name: string;
+  readonly responsibility: string;
+  readonly evidence: readonly ProjectLink[];
+}
+
+export interface ProjectCommand {
+  readonly label: string;
+  readonly command: string;
+  readonly evidence?: ProjectLink;
+}
+
+export interface ProjectAnalysisRequest {
+  readonly targetLanguage: string;
+  readonly projectType: string;
+  readonly localOverview: ProjectOverview;
+  readonly evidence: readonly ProjectEvidence[];
+}
+
 export interface ExplanationProvider {
   readonly id: string;
   readonly label: string;
   explain(request: ExplanationRequest, signal?: AbortSignal): Promise<readonly Explanation[]>;
+  enrichProject?(request: ProjectAnalysisRequest, signal?: AbortSignal): Promise<ProjectOverview>;
   testConnection(signal?: AbortSignal): Promise<void>;
 }
 
@@ -109,9 +139,15 @@ export interface ProjectOverview {
   readonly summary: string;
   readonly entryPoints: readonly ProjectLink[];
   readonly readingPath: readonly ProjectLink[];
+  readonly coreFlow: readonly ProjectLink[];
+  readonly modules: readonly ProjectModule[];
+  readonly commands: readonly ProjectCommand[];
+  readonly keyParameters: readonly ProjectLink[];
+  readonly uncertainties: readonly string[];
   readonly excludedCounts: Readonly<Partial<Record<FileRole, number>>>;
   readonly generatedAt: number;
   readonly source: 'local' | 'ai';
+  readonly providerLabel?: string;
 }
 
 export interface ProjectLink {

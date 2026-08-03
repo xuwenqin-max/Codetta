@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createInstantCandidate } from '../reader/analyzer';
-import { LocalExplanationProvider } from '../services/providers';
+import { LocalExplanationProvider } from '../services/localProvider';
 
 test('local provider emits Chinese and English without network access', async () => {
   const candidate = createInstantCandidate('const total = price * quantity;', 0);
@@ -11,6 +11,7 @@ test('local provider emits Chinese and English without network access', async ()
     languageId: 'typescript',
     documentVersion: 1,
     level: 4 as const,
+    depth: 2 as const,
     contextStartLine: 0,
     context: candidate.code,
     candidates: [candidate],

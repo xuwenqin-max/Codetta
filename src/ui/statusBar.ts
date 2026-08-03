@@ -8,7 +8,7 @@ export class CodettaStatusBar implements vscode.Disposable {
   private state: ReaderState = 'idle';
 
   constructor() {
-    this.item.command = 'codetta.selectLevel';
+    this.item.command = 'codetta.quickActions';
     this.item.name = 'Codetta Reader';
     this.update();
     this.item.show();
@@ -27,18 +27,20 @@ export class CodettaStatusBar implements vscode.Disposable {
     const config = readConfiguration();
     if (!config.enabled || this.state === 'disabled') {
       this.item.text = '$(book) Codetta · Off';
-      this.item.tooltip = '点击选择解释程度；运行 Toggle Reader 可重新开启。';
+      this.item.tooltip = config.uiLanguage === 'zh-CN' ? '点击打开 Codetta 快捷操作。' : 'Open Codetta quick actions.';
       return;
     }
     const spinner = this.state === 'analyzing' ? '$(loading~spin) ' : '$(book) ';
-    const language = config.language === 'zh-CN' ? '中文' : config.language === 'en' ? 'EN' : config.language;
+    const language = config.language === 'zh-CN' ? (config.uiLanguage === 'zh-CN' ? '中文' : 'ZH') : config.language === 'en' ? 'EN' : config.language;
     this.item.text = `${spinner}Codetta · L${config.level} · ${language}`;
     this.item.tooltip = new vscode.MarkdownString([
-      `**Codetta ${levelLabels[config.level].zh}模式**`,
+      `**Codetta ${config.uiLanguage === 'zh-CN' ? `${levelLabels[config.level].zh}模式` : levelLabels[config.level].en}**`,
       '',
-      config.provider === 'local' ? '本地预览 · 代码不离开设备' : `AI · ${config.model}`,
+      config.provider === 'local'
+        ? (config.uiLanguage === 'zh-CN' ? '本地模式 · 代码不离开设备' : 'Local mode · code stays on device')
+        : config.provider === 'editor-ai' ? 'Editor AI' : `BYOK · ${config.model}`,
       '',
-      '点击切换解释程度',
+      config.uiLanguage === 'zh-CN' ? '点击打开快捷操作' : 'Click for quick actions',
     ].join('\n'));
   }
 }

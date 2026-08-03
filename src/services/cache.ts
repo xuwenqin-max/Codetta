@@ -28,6 +28,8 @@ export class ExplanationCache {
       .update('\0')
       .update(String(request.level))
       .update('\0')
+      .update(String(request.depth))
+      .update('\0')
       .update(request.targetLanguage)
       .update('\0')
       .update(request.context)

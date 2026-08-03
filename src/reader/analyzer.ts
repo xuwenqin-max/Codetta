@@ -139,6 +139,9 @@ function detectHighValuePattern(
     return mismatch;
   }
 
+  const languageSpecific = detectLanguageSpecificPattern(code, next, line, languageId);
+  if (languageSpecific) return languageSpecific;
+
   if (/\b(__disable_irq|__enable_irq|NVIC_|ISR\b|IRQHandler\b|volatile\b|DMA\b)/i.test(code)) {
     return {
       line,
@@ -406,7 +409,8 @@ function detectNumericCommentMismatch(comment: string, code: string, line: numbe
 }
 
 function materialize(input: CandidateInput): ExplanationCandidate {
-  const identity = `${input.line}:${input.category}:${input.code.trim()}`;
+  // Keep the identity stable when the same semantic line is moved within a file.
+  const identity = `${input.kind ?? 'line'}:${input.category}:${input.code.trim()}`;
   return {
     id: createHash('sha1').update(identity).digest('hex').slice(0, 16),
     line: input.line,
@@ -421,6 +425,173 @@ function materialize(input: CandidateInput): ExplanationCandidate {
     evidence: input.evidence ?? input.code.trim(),
     warning: input.warning,
   };
+}
+
+function detectLanguageSpecificPattern(
+  code: string,
+  next: string,
+  line: number,
+  languageId: string,
+): CandidateInput | undefined {
+  if (languageId === 'python') {
+    if (/^\s*(?:async\s+)?with\b/.test(code)) {
+      return candidate(line, code, 'language-semantics', 'block', 2, 0.86,
+        '这里通过上下文管理器成对获取和释放资源。',
+        'This context manager acquires and releases a resource as one safe unit.',
+        '即使代码块抛出异常，退出逻辑仍会运行；常用于文件、锁、连接或临时状态，避免资源泄漏。',
+        'Exit logic still runs if the block raises; this is commonly used for files, locks, connections, or temporary state to prevent leaks.');
+    }
+    if (/^\s*def\s+\w+\s*\([^)]*=\s*(?:\[|\{|set\(|dict\(|list\()/.test(code)) {
+      return warningCandidate(line, code,
+        '这个函数使用了可变默认参数，多次调用可能共享同一份对象。',
+        'This function has a mutable default argument that can be shared across calls.',
+        'Python 只在定义函数时创建一次默认对象。通常使用 None，并在函数内部新建容器，才能让每次调用彼此独立。',
+        'Python creates the default object once at function definition time. Use None and create the container inside when calls must be independent.');
+    }
+    if (/\b(?:np\.|numpy\.|pd\.|pandas\.).*(?:reshape|merge|groupby|apply|axis\s*=|dtype\s*=)/.test(code)) {
+      return candidate(line, code, 'scientific-computing', 'line', 1, 0.9,
+        '这里改变数据的形状、分组方式或计算维度，会决定后续算法看到的数据语义。',
+        'This changes data shape, grouping, or calculation axes, which determines what later algorithms actually see.',
+        '重点核对 shape、axis、dtype 和缺失值处理；这些设置即使不报错，也可能悄悄改变实验结论。',
+        'Verify shape, axis, dtype, and missing-value handling; these settings can silently change an experiment without raising an error.');
+    }
+    if (/\[(?:[^\]]+)\s+for\s+.+\s+in\s+.+\]/.test(code)) {
+      return candidate(line, code, 'data-flow', 'line', 4, 0.68,
+        '这行把筛选和转换压缩成一次集合构造。',
+        'This compresses filtering and transformation into one collection-building step.',
+        '阅读顺序是：先看数据来源，再看末尾条件，最后看最前面的输出表达式；结果会一次性保存在内存中。',
+        'Read the source first, then the trailing condition, then the leading output expression; the full result is materialized in memory.');
+    }
+  }
+
+  if (languageId === 'c' || languageId === 'cpp') {
+    if (/\b(?:malloc|calloc|realloc|new)\b/.test(code)) {
+      return candidate(line, code, 'correctness-risk', 'line', 1, 0.96,
+        '这里取得了需要明确管理生命周期的内存。',
+        'This acquires memory whose lifetime must be managed explicitly.',
+        '需要确认分配失败、所有权转移和释放路径；C 中对应 free，C++ 中优先让 RAII 容器或智能指针自动管理。',
+        'Check allocation failure, ownership transfer, and release paths; use free in C, and prefer RAII containers or smart pointers in C++.');
+    }
+    if (/\b(?:free|delete(?:\[\])?)\b/.test(code)) {
+      return candidate(line, code, 'correctness-risk', 'line', 1, 0.92,
+        '这里结束一块内存的生命周期，之后不能再通过旧指针访问。',
+        'This ends a memory region\'s lifetime; the old pointer must not be used afterward.',
+        '同时检查是否存在重复释放、释放后使用，或仍有其他对象保存同一地址。',
+        'Also check for double release, use-after-free, or other objects that still retain the same address.');
+    }
+    if (/\b(?:GPIO|RCC|TIM|ADC|USART|UART|SPI|I2C|DMA)\w*\s*(?:->|\.)\s*\w+\s*[|&^]?=/.test(code)) {
+      return candidate(line, code, 'embedded', 'line', 1, 0.97,
+        '这里直接改变外设寄存器或硬件配置，行为会反映到真实设备。',
+        'This directly changes a peripheral register or hardware configuration, affecting the physical device.',
+        '位掩码、写入顺序和时钟初始化都可能决定结果；应结合芯片参考手册和初始化流程确认。',
+        'Bit masks, write order, and clock initialization can all determine the result; verify against the device reference manual and initialization flow.');
+    }
+    if (/\b(?:memcpy|memmove|strcpy|strncpy|sprintf|snprintf)\s*\(/.test(code)) {
+      return candidate(line, code, 'correctness-risk', 'line', 1, 0.94,
+        '这里按显式长度复制或格式化内存，边界是否正确决定程序安全。',
+        'This copies or formats memory with explicit bounds, so correctness depends on those bounds.',
+        '核对目标容量、终止符和源目标是否重叠；长度单位还要区分字节数与元素个数。',
+        'Check destination capacity, terminators, and overlap; also distinguish byte counts from element counts.');
+    }
+  }
+
+  if (['javascript', 'javascriptreact', 'typescript', 'typescriptreact'].includes(languageId)) {
+    if (/\b(?:addEventListener|on\w+)\s*\(/.test(code)) {
+      return candidate(line, code, 'side-effect', 'block', 2, 0.84,
+        '这里注册了稍后触发的回调，当前函数结束后它仍可能继续影响状态。',
+        'This registers a callback that may keep affecting state after the current function returns.',
+        '需要确认订阅何时解除、回调捕获了哪些旧值，以及重复执行时会不会注册多份监听。',
+        'Check when it is removed, which stale values it captures, and whether repeated execution registers duplicate listeners.');
+    }
+    if (/\b(?:setState|dispatch|useState|createSlice|signal)\s*\(/.test(code)) {
+      return candidate(line, code, 'data-flow', 'line', 2, 0.83,
+        '这里更新共享或响应式状态，依赖它的界面和逻辑可能随后重新计算。',
+        'This updates shared or reactive state, so dependent UI and logic may recalculate afterward.',
+        '更新通常不是普通变量赋值；要结合框架的批处理、不可变数据和闭包规则判断何时能读到新值。',
+        'This is not always an ordinary assignment; batching, immutability, and closure rules determine when the new value becomes visible.');
+    }
+    if (/\?\.|\?\?/.test(code)) {
+      return candidate(line, code, 'language-semantics', 'line', 4, 0.64,
+        '这里显式处理值可能缺失的情况，避免沿着空值继续访问。',
+        'This explicitly handles a possibly missing value instead of continuing through null or undefined.',
+        '可选链在遇到 null/undefined 时停止；空值合并只把 null/undefined 当作缺失，不会误伤 0、false 或空字符串。',
+        'Optional chaining stops on null/undefined; nullish coalescing treats only those two as missing, preserving 0, false, and empty strings.');
+    }
+  }
+
+  if (languageId === 'java') {
+    if (/^\s*@(Transactional|Async|Scheduled|Controller|RestController|Service|Repository|Autowired)\b/.test(code)) {
+      const annotation = code.match(/@(\w+)/)?.[1] ?? 'annotation';
+      return candidate(line, code, 'api-framework', 'block', 1, 0.9,
+        `@${annotation} 会让框架在普通 Java 调用之外附加运行行为。`,
+        `@${annotation} makes the framework add runtime behavior beyond an ordinary Java call.`,
+        '真正效果通常由代理、依赖注入或生命周期机制实现；需要结合使用它的类、调用入口和框架配置理解。',
+        'The effect is commonly implemented through proxies, dependency injection, or lifecycle hooks; inspect the class, entry path, and framework configuration.');
+    }
+    if (/\bsynchronized\b|\b(?:Atomic\w+|CompletableFuture|ExecutorService)\b/.test(code)) {
+      return candidate(line, code, 'concurrency', 'block', 1, 0.94,
+        '这里协调多个线程对共享状态或异步结果的访问。',
+        'This coordinates multiple threads accessing shared state or asynchronous results.',
+        '重点确认锁住的对象、任务执行线程、异常传播以及是否可能发生等待环或线程池耗尽。',
+        'Check the locked object, execution thread, exception propagation, and risks such as wait cycles or thread-pool exhaustion.');
+    }
+    if (/\.stream\(\)|\.(?:map|filter|flatMap|collect|reduce)\s*\(/.test(code)) {
+      return candidate(line, code, 'data-flow', 'block', 3, 0.74,
+        '这段 Stream 管道按顺序筛选、转换或汇总数据。',
+        'This Stream pipeline filters, transforms, or aggregates data in sequence.',
+        '中间操作通常延迟执行，直到 collect/reduce 等终止操作才真正遍历；还要注意流只能消费一次。',
+        'Intermediate operations are lazy until a terminal operation such as collect/reduce runs, and a stream can only be consumed once.');
+    }
+  }
+
+  const className = detectClassName(code, languageId);
+  if (className) {
+    return candidate(line, code, 'architecture', 'function', 2, 0.82,
+      `这里定义 ${className}，把相关状态和职责组织成一个模块边界。`,
+      `This defines ${className}, grouping related state and responsibilities behind one boundary.`,
+      '查看它继承或实现的类型、构造依赖和被创建的位置，可以判断它在项目中的真实角色。',
+      'Inspect inherited or implemented types, constructor dependencies, and creation sites to determine its real project role.');
+  }
+
+  if (next && /^\s*(?:else|elif|catch|finally)\b/.test(next) && /^\s*\}/.test(code)) return undefined;
+  return undefined;
+}
+
+function candidate(
+  line: number,
+  code: string,
+  category: KnowledgeCategory,
+  kind: ExplanationCandidate['kind'],
+  minLevel: ReaderLevel,
+  importance: number,
+  zhSummary: string,
+  enSummary: string,
+  zhDetail: string,
+  enDetail: string,
+): CandidateInput {
+  return {
+    line, code, category, kind, minLevel, importance,
+    summary: { zh: zhSummary, en: enSummary },
+    detail: { zh: zhDetail, en: enDetail },
+  };
+}
+
+function warningCandidate(
+  line: number,
+  code: string,
+  zhSummary: string,
+  enSummary: string,
+  zhDetail: string,
+  enDetail: string,
+): CandidateInput {
+  return { ...candidate(line, code, 'correctness-risk', 'warning', 1, 1, zhSummary, enSummary, zhDetail, enDetail), warning: true };
+}
+
+function detectClassName(code: string, languageId: string): string | undefined {
+  const pattern = languageId === 'python'
+    ? /^\s*class\s+([A-Za-z_]\w*)\b/
+    : /^\s*(?:(?:export|public|private|protected|abstract|final|static)\s+)*(?:class|interface|enum|record|struct)\s+([A-Za-z_$][\w$]*)\b/;
+  return code.match(pattern)?.[1];
 }
 
 function detectFunctionName(code: string, languageId: string): string | undefined {

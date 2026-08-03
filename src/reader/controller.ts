@@ -11,7 +11,9 @@ import { ExplanationCache } from '../services/cache';
 import { readConfiguration, workspaceIdentity } from '../services/configuration';
 import { PreferenceStore, type PreferenceContext } from '../services/preferences';
 import { canExplainInline, canSendToExternalProvider } from '../services/privacy';
-import { LocalExplanationProvider, ProviderError } from '../services/providers';
+import { ProviderError } from '../services/providers';
+import { LocalExplanationProvider } from '../services/localProvider';
+import { FilePolicyStore } from '../services/filePolicy';
 
 interface RefreshOptions {
   readonly manual?: boolean;
@@ -36,6 +38,7 @@ export class ReaderController implements vscode.Disposable {
     private readonly renderer: ExplanationRenderer,
     private readonly preferences: PreferenceStore,
     private readonly cache: ExplanationCache,
+    private readonly filePolicy: FilePolicyStore,
     private readonly providerFor: (id: string) => ExplanationProvider,
     private readonly output: vscode.OutputChannel,
   ) {
@@ -47,6 +50,7 @@ export class ReaderController implements vscode.Disposable {
         if (event.affectsConfiguration('codetta')) void this.refresh({ forceProvider: true });
       }),
       this.preferences.onDidChange(() => void this.refresh({ forceProvider: true })),
+      this.filePolicy.onDidChange(() => void this.refresh({ forceProvider: true })),
       this.stateEmitter,
     );
   }
@@ -69,7 +73,7 @@ export class ReaderController implements vscode.Disposable {
       this.setState(config.enabled ? 'idle' : 'disabled');
       return;
     }
-    if (!canExplainInline(editor.document.uri.fsPath, editor.document.languageId, config)) {
+    if (!this.filePolicy.canExplain(editor.document.uri.fsPath, editor.document.languageId, config)) {
       this.renderer.clear(editor);
       this.setState('unavailable');
       return;
@@ -105,7 +109,7 @@ export class ReaderController implements vscode.Disposable {
       candidates = addInstantFallbacks(document, candidates, forcedLines, hidden);
     }
     if (candidates.length === 0) {
-      this.renderer.set(editor, []);
+      this.renderer.set(editor, replaceExplanationRange(this.renderer.getItems(document.uri), [], startLine, endLine));
       this.setState('ready');
       return;
     }
@@ -122,6 +126,7 @@ export class ReaderController implements vscode.Disposable {
       languageId: document.languageId,
       documentVersion: requestedVersion,
       level: config.level,
+      depth: config.depth,
       targetLanguage: config.language,
       contextStartLine: startLine,
       context,
@@ -131,21 +136,30 @@ export class ReaderController implements vscode.Disposable {
     const cacheKey = this.cache.keyFor(request, provider.id);
 
     try {
-      let explanations = !options.forceProvider ? this.cache.get(cacheKey) : undefined;
+      let explanations = config.cacheEnabled && !options.forceProvider ? this.cache.get(cacheKey) : undefined;
       if (!explanations) {
-        explanations = await provider.explain(request, abort.signal);
-        if (!abort.signal.aborted) await this.cache.set(cacheKey, explanations);
+        try {
+          explanations = await provider.explain(request, abort.signal);
+        } catch (error) {
+          if (abort.signal.aborted || provider.id === 'local') throw error;
+          explanations = await new LocalExplanationProvider().explain(request, abort.signal);
+          if (options.manual) {
+            const message = error instanceof ProviderError ? error.message : safeMessage(error);
+            void vscode.window.showWarningMessage(`${message} Codetta 已保留编辑体验并改用本地解释。`);
+          }
+        }
+        if (config.cacheEnabled && !abort.signal.aborted) await this.cache.set(cacheKey, explanations);
       }
       if (abort.signal.aborted || run !== this.generation || document.version !== requestedVersion) return;
       const visibleExplanations = explanations.filter((item) => !hidden?.has(item.id));
       const merged = options.lineRange
         ? mergeExplanations(this.renderer.getItems(document.uri), visibleExplanations)
-        : visibleExplanations;
+        : replaceExplanationRange(this.renderer.getItems(document.uri), visibleExplanations, startLine, endLine);
       this.renderer.set(editor, merged);
       this.setState('ready');
     } catch (error) {
       if (abort.signal.aborted || run !== this.generation) return;
-      this.setState('unavailable');
+      this.setState(this.renderer.getItems(document.uri).length ? 'ready' : 'unavailable');
       const message = error instanceof ProviderError ? error.message : `解释生成失败：${safeMessage(error)}`;
       this.output.appendLine(`[${new Date().toISOString()}] ${message}`);
       if (options.manual) void vscode.window.showWarningMessage(message, '配置 AI').then((choice) => {
@@ -246,9 +260,7 @@ export class ReaderController implements vscode.Disposable {
   private onDocumentChanged(event: vscode.TextDocumentChangeEvent): void {
     const editor = vscode.window.activeTextEditor;
     if (!editor || event.document !== editor.document) return;
-    for (const change of event.contentChanges) {
-      this.renderer.removeLines(editor, change.range.start.line, Math.max(change.range.end.line, change.range.start.line));
-    }
+    this.renderer.applyDocumentChanges(editor, event.contentChanges);
     this.scheduleRefresh(650);
   }
 
@@ -309,6 +321,18 @@ function mergeExplanations(
   const replacedLines = new Set(incoming.map((item) => item.line));
   return [
     ...existing.filter((item) => !replacedLines.has(item.line)),
+    ...incoming,
+  ].sort((left, right) => left.line - right.line || left.id.localeCompare(right.id));
+}
+
+function replaceExplanationRange(
+  existing: readonly Explanation[],
+  incoming: readonly Explanation[],
+  startLine: number,
+  endLine: number,
+): readonly Explanation[] {
+  return [
+    ...existing.filter((item) => item.endLine < startLine || item.line > endLine),
     ...incoming,
   ].sort((left, right) => left.line - right.line || left.id.localeCompare(right.id));
 }

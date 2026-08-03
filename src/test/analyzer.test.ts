@@ -92,3 +92,52 @@ test('important correctness warnings survive a never-explain teaching rule', () 
   assert.equal(result.length, 1);
   assert.equal(result[0]?.warning, true);
 });
+
+test('Python analysis catches context-managed resources and mutable default state', () => {
+  const result = analyzeText('def collect(items=[]):\n    with open(path) as stream:\n        return stream.read()', 'python', { level: 5, density: 1 });
+  assert.ok(result.some((item) => item.warning && /可变默认参数/.test(item.summary.zh)));
+  assert.ok(result.some((item) => item.category === 'language-semantics' && /资源/.test(item.summary.zh)));
+});
+
+test('C and C++ analysis prioritizes memory ownership and hardware effects', () => {
+  const result = analyzeText('uint8_t *buffer = malloc(size);\nGPIOA->ODR |= MASK;\nfree(buffer);', 'c', { level: 1, density: 1 });
+  assert.equal(result.length, 3);
+  assert.ok(result.some((item) => item.category === 'embedded'));
+  assert.ok(result.filter((item) => item.category === 'correctness-risk').length >= 2);
+});
+
+test('TypeScript analysis explains reactive state and long-lived event callbacks', () => {
+  const result = analyzeText('setState(next);\nwindow.addEventListener("resize", updateLayout);', 'typescript', { level: 3, density: 1 });
+  assert.ok(result.some((item) => item.category === 'data-flow'));
+  assert.ok(result.some((item) => item.category === 'side-effect'));
+});
+
+test('Java analysis recognizes framework annotations and concurrency boundaries', () => {
+  const result = analyzeText('@Transactional\npublic synchronized void transfer() {', 'java', { level: 2, density: 1 });
+  assert.ok(result.some((item) => item.category === 'api-framework'));
+  assert.ok(result.some((item) => item.category === 'concurrency'));
+});
+
+test('semantic explanation identity remains stable when code is moved', () => {
+  const first = analyzeText('const user = await getUser(id);', 'typescript', { level: 5, density: 1 }, 2);
+  const moved = analyzeText('const user = await getUser(id);', 'typescript', { level: 5, density: 1 }, 42);
+  assert.equal(first[0]?.id, moved[0]?.id);
+  assert.notEqual(first[0]?.line, moved[0]?.line);
+});
+
+test('L5 stays selective while showing materially more than L1', () => {
+  const text = ['const value = 1;', 'for (const item of items) {', '  await save(item);', '}', 'return value;'].join('\n');
+  const l1 = analyzeText(text, 'typescript', { level: 1, density: 1 });
+  const l5 = analyzeText(text, 'typescript', { level: 5, density: 1 });
+  assert.ok(l5.length > l1.length);
+  assert.ok(l5.length < text.split('\n').length);
+});
+
+test('local visible-region analysis stays fast on a large synthetic file', () => {
+  const text = Array.from({ length: 10_000 }, (_, index) => index % 20 === 0 ? `const value${index} = await load(${index});` : `const value${index} = ${index};`).join('\n');
+  const started = performance.now();
+  const result = analyzeText(text, 'typescript', { level: 5, density: 1 });
+  const elapsed = performance.now() - started;
+  assert.ok(result.length > 100);
+  assert.ok(elapsed < 1_500, `analysis took ${elapsed.toFixed(1)}ms`);
+});
