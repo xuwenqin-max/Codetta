@@ -28,7 +28,7 @@ export function readConfiguration(): ReaderConfiguration {
     depth: clampDepth(config.get<number>('depth', 2)),
     language: resolveExplanationLanguage(config.get<string>('explanationLanguage', 'zh-CN')),
     uiLanguage: resolveUiLanguage(config.get<string>('uiLanguage', 'auto')),
-    provider: config.get<ProviderId>('provider', 'local'),
+    provider: config.get<ProviderId>('provider', 'editor-ai'),
     baseUrl: config.get<string>('providerBaseUrl', 'https://api.openai.com/v1').trim(),
     model: config.get<string>('providerModel', 'gpt-4.1-mini').trim(),
     timeoutMs: Math.max(3_000, Math.min(120_000, config.get<number>('providerTimeoutMs', 30_000))),

@@ -12,7 +12,7 @@ Codetta never inserts comments into source files. The original code remains the 
 - 支持隐藏单条解释、撤销最近偏好、按范围重置，以及随时清空缓存。
 - 当前行或选区即时解释；当前行快捷键为 `Ctrl+Alt+E`（macOS 为 `Cmd+Alt+E`）。
 - 本地生成项目地图：项目类型、入口文件、核心流程、模块、构建/运行命令、关键参数、推荐阅读顺序、不确定项和可跳转证据。
-- 默认完全本地运行；也可选择编辑器内置 AI，或配置自己的 OpenAI、DeepSeek、Qwen 与其他 OpenAI-compatible 服务。
+- 默认优先使用编辑器已有 AI 生成项目意图、函数职责和数据流解释；也可配置自己的 OpenAI、DeepSeek、Qwen 或切回完全离线的本地结构模式。
 - 解释语言支持简体中文、English、繁體中文、日本語、한국어、Español、Français、Deutsch，以及跟随编辑器。
 - 深色、浅色、自动外观，以及 Rose、Lilac、Azure、Neutral 四组强调色。
 
@@ -22,7 +22,7 @@ Codetta never inserts comments into source files. The original code remains the 
 
 > Windows 用户不要在文件资源管理器里双击 `.vsix`。双击通常会打开 Visual Studio 的 VSIX Installer，而 Codetta 是 VS Code / Cursor 扩展。请在编辑器内安装，或使用下方命令行方法。
 
-1. 下载 `codetta-1.0.0.vsix`。
+1. 下载 `codetta-1.1.0.vsix`。
 2. 在编辑器的扩展页面打开 `…` 菜单。
 3. 选择 **Install from VSIX… / 从 VSIX 安装…**。
 4. 安装完成后重新加载编辑器。
@@ -30,12 +30,12 @@ Codetta never inserts comments into source files. The original code remains the 
 也可以在 PowerShell 中运行：
 
 ```powershell
-code --install-extension ".\codetta-1.0.0.vsix" --force
+code --install-extension ".\codetta-1.1.0.vsix" --force
 ```
 
 完整的安装、验证、升级、卸载和故障排查流程见 [INSTALLATION.md](INSTALLATION.md)。
 
-首次启动会依次询问解释等级、解释语言和解释引擎。推荐第一次使用时保留默认的 **L4 + 简体中文 + 本地模式**；之后可点击状态栏中的 `Codetta · L4 · ZH` 随时更改。
+首次启动会依次询问解释等级、解释语言和解释引擎。推荐使用 **L4 + 简体中文 + 编辑器已有 AI**；如果编辑器没有开放模型能力，则配置自己的 AI（BYOK）。本地结构模式作为离线、敏感文件和 AI 故障时的安全兜底。之后可点击状态栏中的 `Codetta · L4 · 中文` 随时更改。
 
 ## 使用方法
 
@@ -49,13 +49,9 @@ code --install-extension ".\codetta-1.0.0.vsix" --force
 
 ## 解释引擎
 
-### 本地模式（默认）
+### 编辑器内置 AI（默认优先）
 
-无需账号、API Key 或网络。Codetta 使用确定性的结构分析识别值得解释的代码，因此相同代码和设置会得到稳定结果。这也是隐私要求最高时的推荐模式。
-
-### 编辑器内置 AI
-
-当编辑器提供兼容的 Language Model API 时，Codetta 会在设置中显示此选项。模型访问由编辑器自身管理；旧版 VS Code 或不支持该 API 的编辑器会自动隐藏它，不会影响本地模式。
+当编辑器提供兼容的 Language Model API 时，Codetta 默认推荐使用它。模型负责主动挑选能建立项目心智模型的位置，优先解释函数真正完成什么、数据如何流动、后续依赖什么以及为什么这样设计，而不是机械翻译语法。模型访问、授权和配额由编辑器自身管理。
 
 ### 自带密钥（BYOK）
 
@@ -63,10 +59,14 @@ code --install-extension ".\codetta-1.0.0.vsix" --force
 
 只有在用户明确选择外部服务后，Codetta 才可能发送当前需要解释的有限代码上下文。项目地图首次使用外部 AI 增强时还会单独请求同意；拒绝后仍会保留已经完成的本地项目地图。
 
+### 本地结构模式（可选与自动降级）
+
+无需账号、API Key 或网络。它负责识别文件、函数、类、调用关系、并发、资源生命周期和代码变化范围，并提供确定性的基础解释。它不会真正理解完整业务意图，因此主要用于离线阅读、敏感文件，以及 AI 未配置、超时或不可用时的稳定降级。
+
 ## 隐私与源代码安全
 
 - 不修改、格式化、保存或生成打开工程中的源文件。
-- 默认不联网；外部 AI 是明确的可选项。
+- 完成首次设置前不会发送代码；选择 Editor AI 或 BYOK 后，只发送当前需要理解的有限、已脱敏上下文。
 - `.env`、密钥、证书、令牌、凭据、二进制文件和常见构建产物不会发送给外部服务。
 - 发送前会再次清理疑似凭据；日志不记录 API Key 或源代码正文。
 - 解释缓存和个人偏好位于扩展私有存储，可分别清除或重置。
@@ -74,7 +74,7 @@ code --install-extension ".\codetta-1.0.0.vsix" --force
 
 ## 支持范围
 
-Codetta 1.0 已在 VS Code 1.85.2 和 Cursor 2.0.11 的真实界面中验证。当前本地解释器重点支持 Python、C/C++、JavaScript/TypeScript/JSX/TSX 和 Java；Notebook、UTF-8、UTF-16 与 GB18030 项目文本可用于本地项目地图。
+Codetta 1.1 的本地结构层重点支持 Python、C/C++、JavaScript/TypeScript/JSX/TSX 和 Java；Notebook、UTF-8、UTF-16 与 GB18030 项目文本可用于本地项目地图。AI 语义层仍会把输出严格锚定在真实代码行，并拒绝不存在的行、类别、文件或无证据命令。
 
 AI 生成内容仍可能不完整或出错。Codetta 会保留证据、不把推断冒充事实，并拒绝 AI 返回的不存在文件或无证据命令，但重要工程决策仍应回到代码、测试和官方文档确认。
 

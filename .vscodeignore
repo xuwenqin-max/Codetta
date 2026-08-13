@@ -8,6 +8,7 @@ fixtures/**
 scripts/**
 tsconfig.json
 Codetta_Final_Product_Spec_v1.0.md
+INSTALLATION.md
 node_modules/**
 out/test/**
 out/**/*.map

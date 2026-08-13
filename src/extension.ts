@@ -14,11 +14,16 @@ import { LocalExplanationProvider } from './services/localProvider';
 import { DashboardProvider } from './ui/dashboard';
 import { CodettaStatusBar } from './ui/statusBar';
 
-const onboardingCompleteKey = 'codetta.onboarding.complete.v1';
-const onboardingPromptedKey = 'codetta.onboarding.prompted.v1';
+const onboardingCompleteKey = 'codetta.onboarding.complete.v2';
+const onboardingPromptedKey = 'codetta.onboarding.prompted.v2';
 const projectConsentKey = 'codetta.projectAiConsent.v1';
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  if (!context.globalState.get<boolean>(onboardingCompleteKey, false) && !hasExplicitProviderSetting()) {
+    // The manifest recommends Editor AI, but no code leaves the device until the user
+    // has seen the provider choice. The first (recommended) onboarding choice enables it.
+    await vscode.workspace.getConfiguration('codetta').update('provider', 'local', vscode.ConfigurationTarget.Global);
+  }
   const output = vscode.window.createOutputChannel('Codetta', { log: true });
   const renderer = new ExplanationRenderer(context.extensionUri);
   const preferences = new PreferenceStore(context.globalState);
@@ -33,8 +38,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const providers = new Map<string, ExplanationProvider>([
     [localProvider.id, localProvider], [editorAIProvider.id, editorAIProvider], [openAIProvider.id, openAIProvider],
   ]);
-  const providerFor = (id: string): ExplanationProvider => providers.get(id) ?? localProvider;
-  const controller = new ReaderController(renderer, preferences, cache, filePolicy, providerFor, output);
+  const providerFor = (id: string): ExplanationProvider => {
+    const aiSelectionIsExplicit = context.globalState.get<boolean>(onboardingCompleteKey, false)
+      || hasExplicitProviderSetting();
+    if (id !== 'local' && !aiSelectionIsExplicit) return localProvider;
+    return providers.get(id) ?? localProvider;
+  };
+  const controller = new ReaderController(
+    renderer,
+    preferences,
+    cache,
+    filePolicy,
+    providerFor,
+    output,
+    () => context.workspaceState.get<ProjectOverview>('codetta.projectOverview.v2'),
+  );
   const scanner = new ProjectScanner();
   const dashboard = new DashboardProvider(preferences, renderer, filePolicy);
   const status = new CodettaStatusBar();
@@ -103,6 +121,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
 export function deactivate(): void {}
 
+function hasExplicitProviderSetting(): boolean {
+  const inspected = vscode.workspace.getConfiguration('codetta').inspect<ProviderId>('provider');
+  return inspected?.globalValue !== undefined
+    || inspected?.workspaceValue !== undefined
+    || inspected?.workspaceFolderValue !== undefined
+    || inspected?.globalLanguageValue !== undefined
+    || inspected?.workspaceLanguageValue !== undefined
+    || inspected?.workspaceFolderLanguageValue !== undefined;
+}
+
 async function generateOverview(
   context: vscode.ExtensionContext,
   scanner: ProjectScanner,
@@ -157,51 +185,75 @@ async function offerOnboarding(context: vscode.ExtensionContext, editorAI: Edito
   if (context.globalState.get<boolean>(onboardingCompleteKey, false) || context.globalState.get<boolean>(onboardingPromptedKey, false)) return;
   await context.globalState.update(onboardingPromptedKey, true);
   const choice = await vscode.window.showInformationMessage('欢迎使用 Codetta。用不到一分钟设置解释程度、语言和 AI。', '开始设置', '稍后');
-  if (choice === '开始设置') await runOnboarding(context, editorAI, byok);
+  const configured = choice === '开始设置' ? await runOnboarding(context, editorAI, byok) : false;
+  if (!configured) {
+    await vscode.workspace.getConfiguration('codetta').update('provider', 'local', vscode.ConfigurationTarget.Global);
+    if (choice === '稍后') {
+      void vscode.window.showInformationMessage('已暂时使用本地结构模式；准备好后可运行“Codetta: Configure AI Provider”开启语义解释。');
+    }
+  }
 }
 
-async function runOnboarding(context: vscode.ExtensionContext, editorAI: EditorAIProvider, byok: OpenAICompatibleProvider): Promise<void> {
+async function runOnboarding(context: vscode.ExtensionContext, editorAI: EditorAIProvider, byok: OpenAICompatibleProvider): Promise<boolean> {
   const level = await vscode.window.showQuickPick(([1, 2, 3, 4, 5] as ReaderLevel[]).map((value) => ({
     label: `L${value} · ${levelLabels[value].zh}`, description: value === 4 ? '推荐给第一次阅读陌生项目的用户' : levelLabels[value].en, value,
   })), { title: 'Codetta 设置 1/3 · 你希望解释到什么程度？', placeHolder: '随时可以更改，L4 是新手友好的默认值。' });
-  if (!level) return;
+  if (!level) return false;
   await vscode.workspace.getConfiguration('codetta').update('level', level.value, vscode.ConfigurationTarget.Global);
 
   const language = await pickLanguage('Codetta 设置 2/3 · 解释使用什么语言？');
-  if (!language) return;
+  if (!language) return false;
   await vscode.workspace.getConfiguration('codetta').update('explanationLanguage', language, vscode.ConfigurationTarget.Global);
 
-  const choices: Array<{ label: string; description: string; value: ProviderId | 'byok' }> = [
-    { label: '本地模式', description: '无需账号、不联网；中英文能力最完整。', value: 'local' },
-  ];
-  if (editorAI.isAvailable()) choices.push({ label: '使用编辑器已有 AI', description: '使用 VS Code 可供扩展调用的模型与现有配额。', value: 'editor-ai' });
-  choices.push({ label: '配置自己的 AI（BYOK）', description: 'OpenAI、DeepSeek、Qwen 或其他兼容服务。', value: 'byok' });
-  const selected = await vscode.window.showQuickPick(choices, { title: 'Codetta 设置 3/3 · 选择解释引擎' });
-  if (!selected) return;
+  const choices: Array<{ label: string; description: string; detail?: string; value: ProviderId | 'byok' }> = [];
+  if (editorAI.isAvailable()) {
+    choices.push({
+      label: '$(sparkle) 使用编辑器已有 AI（推荐）',
+      description: '无需另填 Key，使用编辑器账户提供的模型与配额。',
+      detail: '会把当前可见、已脱敏且非敏感文件的代码片段交给编辑器 AI。',
+      value: 'editor-ai',
+    });
+  }
+  choices.push({
+    label: `${editorAI.isAvailable() ? '' : '$(sparkle) '}配置自己的 AI（BYOK）${editorAI.isAvailable() ? '' : '（推荐）'}`,
+    description: 'OpenAI、DeepSeek、Qwen 或其他兼容服务。',
+    detail: 'Key 只进入 VS Code Secret Storage；模型费用由相应服务商账户承担。',
+    value: 'byok',
+  });
+  choices.push({
+    label: '暂时使用本地结构模式',
+    description: '完全离线，但更偏结构、语法和工程风险，项目意图能力有限。',
+    value: 'local',
+  });
+  const selected = await vscode.window.showQuickPick(choices, {
+    title: 'Codetta 设置 3/3 · 选择语义解释引擎',
+    placeHolder: 'AI 负责解释项目意图和“为什么”；本地分析始终作为安全降级。',
+  });
+  if (!selected) return false;
   if (selected.value === 'byok') {
     const configured = await configureByok(byok);
-    if (!configured) return;
+    if (!configured) return false;
   } else if (selected.value === 'editor-ai') {
     try {
       await testConnection(editorAI, false);
       await vscode.workspace.getConfiguration('codetta').update('provider', 'editor-ai', vscode.ConfigurationTarget.Global);
     } catch {
-      return;
+      return false;
     }
   } else {
     await vscode.workspace.getConfiguration('codetta').update('provider', 'local', vscode.ConfigurationTarget.Global);
   }
   await context.globalState.update(onboardingCompleteKey, true);
   void vscode.window.showInformationMessage('Codetta 已就绪。打开代码即可看到理解层；悬停解释可调整深浅、频率或隐藏规则。');
+  return true;
 }
 
 async function configureProvider(editorAI: EditorAIProvider, byok: OpenAICompatibleProvider): Promise<void> {
   const current = readConfiguration().provider;
-  const choices: Array<{ label: string; description: string; value: ProviderId | 'byok' | 'delete-key' }> = [
-    { label: `${current === 'local' ? '$(check) ' : ''}本地模式`, description: '无需账号，代码不离开设备。', value: 'local' },
-  ];
-  if (editorAI.isAvailable()) choices.push({ label: `${current === 'editor-ai' ? '$(check) ' : ''}Editor AI`, description: '使用编辑器向扩展开放的模型能力。', value: 'editor-ai' });
+  const choices: Array<{ label: string; description: string; value: ProviderId | 'byok' | 'delete-key' }> = [];
+  if (editorAI.isAvailable()) choices.push({ label: `${current === 'editor-ai' ? '$(check) ' : ''}Editor AI（推荐）`, description: '使用编辑器向扩展开放的模型能力，解释项目意图和数据流。', value: 'editor-ai' });
   choices.push({ label: `${current === 'openai-compatible' ? '$(check) ' : ''}自己的 AI（BYOK）`, description: 'OpenAI-compatible API，模型费用由服务商账户承担。', value: 'byok' });
+  choices.push({ label: `${current === 'local' ? '$(check) ' : ''}本地结构模式`, description: '完全离线；项目意图能力有限，主要作为隐私和故障降级。', value: 'local' });
   if (await byok.hasApiKey()) choices.push({ label: '$(trash) 删除已保存的 BYOK Key', description: '只删除 Secret Storage 中的 Key。', value: 'delete-key' });
   const selected = await vscode.window.showQuickPick(choices, { title: 'Codetta AI Provider' });
   if (!selected) return;
@@ -243,9 +295,9 @@ async function configureByok(provider: OpenAICompatibleProvider): Promise<boolea
   const config = vscode.workspace.getConfiguration('codetta');
   await config.update('providerBaseUrl', baseUrl.trim(), vscode.ConfigurationTarget.Global);
   await config.update('providerModel', model.trim(), vscode.ConfigurationTarget.Global);
-  await config.update('provider', 'openai-compatible', vscode.ConfigurationTarget.Global);
   try {
     await testConnection(provider, false);
+    await config.update('provider', 'openai-compatible', vscode.ConfigurationTarget.Global);
     void vscode.window.showInformationMessage('AI 连接成功。调用可能计入服务商账户的模型费用。');
     return true;
   } catch {

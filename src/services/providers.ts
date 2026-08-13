@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
 import type {
   Explanation,
-  ExplanationCandidate,
   ExplanationProvider,
   ExplanationRequest,
   ProjectAnalysisRequest,
@@ -9,6 +8,7 @@ import type {
 } from '../core/types';
 import { redactPotentialSecrets } from './privacy';
 import { parseProjectOverviewResponse, ProviderPayloadError } from './providerParsing';
+import { knowledgeCategories, parseSemanticExplanationResponse } from './semanticParsing';
 
 const apiKeySecret = 'codetta.openaiCompatible.apiKey';
 
@@ -26,7 +26,11 @@ interface EditorLanguageModelRuntime {
 
 export class EditorAIProvider implements ExplanationProvider {
   readonly id = 'editor-ai';
-  readonly label = 'Editor AI';
+  private activeModelLabel: string | undefined;
+
+  get label(): string {
+    return this.activeModelLabel ? `Editor AI · ${this.activeModelLabel}` : 'Editor AI';
+  }
 
   isAvailable(): boolean {
     const runtime = vscode as unknown as EditorLanguageModelRuntime;
@@ -38,7 +42,7 @@ export class EditorAIProvider implements ExplanationProvider {
       systemPrompt(request.targetLanguage, request.level, request.depth),
       userPrompt(request),
     ], signal);
-    return parseExplanations(content, request.candidates);
+    return parseExplanationResponse(content, request);
   }
 
   async enrichProject(request: ProjectAnalysisRequest, signal?: AbortSignal): Promise<ProjectOverview> {
@@ -65,6 +69,7 @@ export class EditorAIProvider implements ExplanationProvider {
     if (!model) {
       throw new ProviderError('当前编辑器没有可供扩展使用的 AI 模型，或尚未授予模型访问权限。');
     }
+    this.activeModelLabel = describeEditorModel(model);
     const cancellation = new vscode.CancellationTokenSource();
     const cancel = () => cancellation.cancel();
     signal?.addEventListener('abort', cancel, { once: true });
@@ -86,6 +91,14 @@ export class EditorAIProvider implements ExplanationProvider {
       cancellation.dispose();
     }
   }
+}
+
+function describeEditorModel(model: EditorChatModel): string {
+  const vendor = model.vendor.trim();
+  const name = model.name.trim() || model.id.trim();
+  if (!vendor) return name || '未命名模型';
+  if (!name || name.toLowerCase().includes(vendor.toLowerCase())) return name || vendor;
+  return `${vendor} · ${name}`;
 }
 
 export interface OpenAICompatibleSettings {
@@ -125,7 +138,7 @@ export class OpenAICompatibleProvider implements ExplanationProvider {
     const body = {
       model: settings.model,
       temperature: 0.15,
-      max_tokens: Math.max(500, Math.min(2600, request.candidates.length * 190)),
+      max_tokens: Math.max(900, Math.min(3600, (request.maxExplanations ?? 8) * 280)),
       messages: [
         { role: 'system', content: systemPrompt(request.targetLanguage, request.level, request.depth) },
         { role: 'user', content: userPrompt(request) },
@@ -133,7 +146,7 @@ export class OpenAICompatibleProvider implements ExplanationProvider {
     };
     const payload = await this.postJson(chatCompletionsUrl(settings.baseUrl), key, body, settings.timeoutMs, signal);
     const content = readResponseText(payload);
-    return parseExplanations(content, request.candidates);
+    return parseExplanationResponse(content, request);
   }
 
   async testConnection(signal?: AbortSignal): Promise<void> {
@@ -247,11 +260,17 @@ function systemPrompt(language: string, level: number, depth: number): string {
   return [
     'You are Codetta, a quiet code-understanding layer inside an editor.',
     `Write explanations in ${language}. The reader preset is L${level}; requested depth is D${depth}.`,
-    'Explain intent and project impact before behavior, and behavior before syntax.',
-    'Do not restate the code mechanically. Do not invent business reasons.',
-    'When context is insufficient, explicitly hedge. Keep summary to one short sentence.',
+    'Your job is to reduce the reader\'s work of building a project mental model, not to translate syntax.',
+    'Rank information in this exact order: intent, project/data impact, reason, runtime behavior, syntax.',
+    'Prefer function or block purpose, domain rules, data flow, module boundaries, side effects, hidden constraints, and why the next step depends on this code.',
+    'Only explain framework or language mechanics when they materially change project behavior.',
+    'Do not mechanically restate names or operations. Do not invent business reasons, callers, files, or effects not supported by the supplied context.',
+    'When context is insufficient, say so explicitly or use cautious wording. Keep summary to one short sentence.',
     'One fact, one home: avoid repeating the same fact across candidates.',
-    'Return only a JSON array. Each item: {"id":string,"summary":string,"detail":string,"confidence":"high"|"medium"|"low"}.',
+    'Choose the few locations that most help a newcomer understand what this code is doing. Do not produce one explanation per line.',
+    `Allowed categories: ${knowledgeCategories.join(', ')}. Allowed kinds: function, block, line.`,
+    'Line numbers must come from the supplied numbered context. Never create a location outside it.',
+    'Return only JSON: {"explanations":[{"line":number,"endLine":number optional,"category":string,"kind":string,"summary":string,"detail":string,"confidence":"high"|"medium"|"low"}]}.',
   ].join('\n');
 }
 
@@ -270,19 +289,32 @@ function projectSystemPrompt(language: string): string {
 }
 
 function userPrompt(request: ExplanationRequest): string {
-  const candidates = request.candidates.map((candidate) => ({
+  const localSignals = request.candidates.map((candidate) => ({
     id: candidate.id,
     line: candidate.line + 1,
     category: candidate.category,
     kind: candidate.kind,
     code: redactPotentialSecrets(candidate.code),
-    localHint: candidate.summary.en,
+    structuralHint: candidate.summary.en,
+    warning: candidate.warning ?? false,
+  }));
+  const contextLines = request.context.split(/\r?\n/).map((code, index) => ({
+    line: request.contextStartLine + index + 1,
+    code: redactPotentialSecrets(code),
   }));
   return JSON.stringify({
     languageId: request.languageId,
-    contextStartLine: request.contextStartLine + 1,
-    context: redactPotentialSecrets(request.context),
-    candidates,
+    fileName: safeFileName(request.documentUri),
+    mode: request.mode,
+    maxExplanations: request.maxExplanations ?? 8,
+    numberedContext: contextLines,
+    localStructuralSignals: localSignals,
+    readerPreferences: {
+      adjustments: request.categoryAdjustments ?? {},
+      alwaysExplain: request.alwaysCategories ?? [],
+      neverExplain: request.suppressedCategories ?? [],
+    },
+    projectContext: request.projectContext ? compactProjectContext(request.projectContext) : undefined,
   });
 }
 
@@ -299,48 +331,13 @@ function projectUserPrompt(request: ProjectAnalysisRequest): string {
   });
 }
 
-function parseExplanations(
-  content: string,
-  candidates: readonly ExplanationCandidate[],
-): readonly Explanation[] {
-  const clean = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  let parsed: unknown;
+function parseExplanationResponse(content: string, request: ExplanationRequest): readonly Explanation[] {
   try {
-    parsed = JSON.parse(clean) as unknown;
-  } catch {
-    throw new ProviderError('AI 没有返回 Codetta 可识别的结构化解释。');
+    return parseSemanticExplanationResponse(content, request);
+  } catch (error) {
+    if (error instanceof ProviderPayloadError) throw new ProviderError(error.message);
+    throw error;
   }
-  if (!Array.isArray(parsed)) {
-    throw new ProviderError('AI 返回的数据不是解释列表。');
-  }
-  const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
-  const result: Explanation[] = [];
-  for (const item of parsed) {
-    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.summary !== 'string') continue;
-    const candidate = byId.get(item.id);
-    if (!candidate) continue;
-    const summary = item.summary.trim();
-    if (!summary) continue;
-    result.push({
-      id: candidate.id,
-      line: candidate.line,
-      endLine: candidate.endLine,
-      category: candidate.category,
-      kind: candidate.kind,
-      summary: summary.slice(0, 240),
-      detail: typeof item.detail === 'string' && item.detail.trim()
-        ? item.detail.trim().slice(0, 1200)
-        : summary,
-      evidence: candidate.evidence,
-      confidence: item.confidence === 'high' || item.confidence === 'low' ? item.confidence : 'medium',
-      warning: candidate.warning,
-      source: 'ai',
-    });
-  }
-  if (result.length === 0 && candidates.length > 0) {
-    throw new ProviderError('AI 响应中没有可匹配到当前代码的解释。');
-  }
-  return result;
 }
 
 function parseProjectResponse(content: string, request: ProjectAnalysisRequest): ProjectOverview {
@@ -379,6 +376,29 @@ function humanizeHttpFailure(status: number, rawBody: string): string {
 
 function safeErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message.replace(/[A-Za-z0-9_-]{20,}/g, '<redacted>') : '未知网络错误';
+}
+
+function safeFileName(documentUri: string): string {
+  const normalized = documentUri.replace(/\\/g, '/').replace(/\?.*$/, '').replace(/#.*$/, '');
+  const name = normalized.split('/').pop();
+  try {
+    return decodeURIComponent(name || 'current-file');
+  } catch {
+    return name || 'current-file';
+  }
+}
+
+function compactProjectContext(project: ProjectOverview): object {
+  const clean = (value: string) => redactPotentialSecrets(value).slice(0, 400);
+  return {
+    projectType: clean(project.projectType),
+    summary: clean(project.summary),
+    entryPoints: project.entryPoints.slice(0, 5).map((item) => ({ relativePath: item.relativePath, reason: clean(item.reason) })),
+    readingPath: project.readingPath.slice(0, 8).map((item) => ({ relativePath: item.relativePath, reason: clean(item.reason) })),
+    coreFlow: project.coreFlow.slice(0, 6).map((item) => ({ relativePath: item.relativePath, reason: clean(item.reason) })),
+    modules: project.modules.slice(0, 8).map((item) => ({ name: clean(item.name), responsibility: clean(item.responsibility) })),
+    uncertainties: project.uncertainties.slice(0, 6).map(clean),
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

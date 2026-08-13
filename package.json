@@ -2,7 +2,7 @@
   "name": "codetta",
   "displayName": "Codetta",
   "description": "An adaptive, non-invasive code understanding layer for unfamiliar projects.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "xuwenqin-max",
   "repository": {
     "type": "git",
@@ -336,8 +336,8 @@
             "Use a language model made available to extensions by the current editor.",
             "Your own OpenAI-compatible endpoint and API key."
           ],
-          "default": "local",
-          "description": "Explanation provider. API keys are stored separately in VS Code Secret Storage."
+          "default": "editor-ai",
+          "description": "Semantic explanation provider. Editor AI is the default when available; local analysis remains the private fallback. API keys are stored separately in VS Code Secret Storage."
         },
         "codetta.providerBaseUrl": {
           "type": "string",

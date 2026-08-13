@@ -4,6 +4,7 @@ import type {
   ExplanationCandidate,
   ExplanationProvider,
   KnowledgeCategory,
+  ProjectOverview,
 } from '../core/types';
 import { analyzeText, createInstantCandidate } from './analyzer';
 import { ExplanationRenderer } from './renderer';
@@ -41,10 +42,11 @@ export class ReaderController implements vscode.Disposable {
     private readonly filePolicy: FilePolicyStore,
     private readonly providerFor: (id: string) => ExplanationProvider,
     private readonly output: vscode.OutputChannel,
+    private readonly projectOverview?: () => ProjectOverview | undefined,
   ) {
     this.disposables.push(
       vscode.window.onDidChangeActiveTextEditor(() => void this.refresh()),
-      vscode.window.onDidChangeTextEditorVisibleRanges(() => this.scheduleRefresh(180)),
+      vscode.window.onDidChangeTextEditorVisibleRanges(() => this.scheduleRefresh(450)),
       vscode.workspace.onDidChangeTextDocument((event) => this.onDocumentChanged(event)),
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration('codetta')) void this.refresh({ forceProvider: true });
@@ -95,12 +97,15 @@ export class ReaderController implements vscode.Disposable {
     const preferenceContext = this.preferenceContext(document);
     const hidden = this.hiddenByDocument.get(document.uri.toString());
     const forcedLines = options.lineRange ? lineSet(options.lineRange) : undefined;
+    const categoryAdjustments = this.preferences.getAdjustments(preferenceContext);
+    const alwaysCategories = this.preferences.getAlwaysCategories();
+    const suppressedCategories = this.preferences.getSuppressedCategories();
     let candidates = [...analyzeText(context, document.languageId, {
       level: config.level,
       density: config.density,
-      categoryAdjustments: this.preferences.getAdjustments(preferenceContext),
-      alwaysCategories: this.preferences.getAlwaysCategories(),
-      suppressedCategories: this.preferences.getSuppressedCategories(),
+      categoryAdjustments,
+      alwaysCategories,
+      suppressedCategories,
       forceLines: forcedLines,
       hiddenIds: hidden,
     }, startLine)];
@@ -108,18 +113,17 @@ export class ReaderController implements vscode.Disposable {
     if (forcedLines) {
       candidates = addInstantFallbacks(document, candidates, forcedLines, hidden);
     }
-    if (candidates.length === 0) {
-      this.renderer.set(editor, replaceExplanationRange(this.renderer.getItems(document.uri), [], startLine, endLine));
-      this.setState('ready');
-      return;
-    }
-
     let provider = this.providerFor(config.provider);
     if (provider.id !== 'local' && !canSendToExternalProvider(document.uri.fsPath)) {
       provider = new LocalExplanationProvider();
       if (options.manual) {
         void vscode.window.showInformationMessage('此文件可能包含敏感信息，Codetta 已自动改用本地解释。');
       }
+    }
+    if (candidates.length === 0 && provider.id === 'local') {
+      this.renderer.set(editor, replaceExplanationRange(this.renderer.getItems(document.uri), [], startLine, endLine));
+      this.setState('ready');
+      return;
     }
     const request = {
       documentUri: document.uri.toString(),
@@ -132,6 +136,11 @@ export class ReaderController implements vscode.Disposable {
       context,
       candidates,
       mode: options.lineRange ? 'selection' as const : 'reader' as const,
+      maxExplanations: semanticExplanationLimit(config.level, config.density, Boolean(options.lineRange)),
+      categoryAdjustments,
+      alwaysCategories: [...alwaysCategories],
+      suppressedCategories: [...suppressedCategories],
+      projectContext: this.projectOverview?.(),
     };
     const cacheKey = this.cache.keyFor(request, provider.id);
 
@@ -140,6 +149,19 @@ export class ReaderController implements vscode.Disposable {
       if (!explanations) {
         try {
           explanations = await provider.explain(request, abort.signal);
+          if (provider.id !== 'local' && explanations.length === 0 && candidates.length > 0) {
+            throw new ProviderError('AI 没有返回适合当前代码窗口的高价值解释。');
+          }
+          if (provider.id !== 'local') {
+            const protectedWarnings = candidates.filter((candidate) => candidate.warning);
+            if (protectedWarnings.length) {
+              const warningExplanations = await new LocalExplanationProvider().explain(
+                { ...request, candidates: protectedWarnings },
+                abort.signal,
+              );
+              explanations = mergeProtectedExplanations(explanations, warningExplanations);
+            }
+          }
         } catch (error) {
           if (abort.signal.aborted || provider.id === 'local') throw error;
           explanations = await new LocalExplanationProvider().explain(request, abort.signal);
@@ -151,7 +173,9 @@ export class ReaderController implements vscode.Disposable {
         if (config.cacheEnabled && !abort.signal.aborted) await this.cache.set(cacheKey, explanations);
       }
       if (abort.signal.aborted || run !== this.generation || document.version !== requestedVersion) return;
-      const visibleExplanations = explanations.filter((item) => !hidden?.has(item.id));
+      const visibleExplanations = explanations.filter((item) => (
+        !hidden?.has(item.id) && (item.warning || !suppressedCategories.has(item.category))
+      ));
       const merged = options.lineRange
         ? mergeExplanations(this.renderer.getItems(document.uri), visibleExplanations)
         : replaceExplanationRange(this.renderer.getItems(document.uri), visibleExplanations, startLine, endLine);
@@ -274,6 +298,23 @@ export class ReaderController implements vscode.Disposable {
     this.state = state;
     this.stateEmitter.fire(state);
   }
+}
+
+function semanticExplanationLimit(level: number, density: number, manual: boolean): number {
+  const baseline = [3, 4, 6, 8, 10][Math.max(0, Math.min(4, level - 1))] ?? 8;
+  const adjusted = Math.round(baseline * Math.max(0.6, Math.min(1.4, density)));
+  return Math.max(manual ? 1 : 2, Math.min(manual ? 12 : 14, adjusted));
+}
+
+function mergeProtectedExplanations(
+  semantic: readonly Explanation[],
+  protectedItems: readonly Explanation[],
+): readonly Explanation[] {
+  const protectedLines = new Set(protectedItems.map((item) => item.line));
+  return [
+    ...semantic.filter((item) => !protectedLines.has(item.line)),
+    ...protectedItems,
+  ].sort((left, right) => left.line - right.line || left.id.localeCompare(right.id));
 }
 
 function visibleDocumentRange(editor: vscode.TextEditor): vscode.Range {

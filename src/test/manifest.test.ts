@@ -8,7 +8,7 @@ interface Manifest {
   readonly contributes?: {
     readonly commands?: Array<{ readonly command?: string; readonly title?: string; readonly category?: string }>;
     readonly views?: Record<string, Array<{ readonly id?: string; readonly type?: string }>>;
-    readonly configuration?: { readonly properties?: Record<string, { readonly enum?: readonly string[] }> };
+    readonly configuration?: { readonly properties?: Record<string, { readonly enum?: readonly string[]; readonly default?: unknown }> };
   };
 }
 
@@ -16,12 +16,13 @@ test('release manifest exposes one dashboard and all provider modes without dupl
   const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as Manifest;
   const contributions = manifest.contributes?.commands ?? [];
   const commands = contributions.map((item) => item.command).filter(Boolean);
-  assert.equal(manifest.version, '1.0.0');
+  assert.equal(manifest.version, '1.1.0');
   assert.equal(new Set(commands).size, commands.length);
   assert.ok(contributions.every((item) => item.category === 'Codetta'));
   assert.ok(contributions.every((item) => !item.title?.startsWith('Codetta:')));
   assert.deepEqual(manifest.contributes?.views?.codetta, [{ id: 'codetta.dashboard', name: 'Code Understanding', type: 'webview' }]);
   assert.deepEqual(manifest.contributes?.configuration?.properties?.['codetta.provider']?.enum, ['local', 'editor-ai', 'openai-compatible']);
+  assert.equal(manifest.contributes?.configuration?.properties?.['codetta.provider']?.default, 'editor-ai');
   assert.ok(manifest.icon && existsSync(manifest.icon));
 });
 
@@ -39,4 +40,12 @@ test('extension source contains no API that writes into an opened workspace', ()
   ];
   const combined = sourceFiles.map((file) => readFileSync(file, 'utf8')).join('\n');
   assert.doesNotMatch(combined, /workspace\.fs\.writeFile|new\s+vscode\.WorkspaceEdit|workspace\.applyEdit|writeFileSync|createWriteStream/);
+});
+
+test('onboarding is AI-first without blocking extension activation or pre-consent upload', () => {
+  const source = readFileSync('src/extension.ts', 'utf8');
+  assert.match(source, /使用编辑器已有 AI（推荐）/);
+  assert.match(source, /await controller\.refresh\(\);\s*void offerOnboarding/);
+  assert.match(source, /if \(id !== 'local' && !aiSelectionIsExplicit\) return localProvider/);
+  assert.match(source, /!hasExplicitProviderSetting\(\)[\s\S]{0,500}update\('provider', 'local'/);
 });

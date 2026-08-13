@@ -35,6 +35,16 @@ export class ExplanationCache {
       .update(request.context)
       .update('\0')
       .update(request.candidates.map((candidate) => candidate.id).join(','))
+      .update('\0')
+      .update(String(request.maxExplanations ?? ''))
+      .update('\0')
+      .update(JSON.stringify(request.categoryAdjustments ?? {}))
+      .update('\0')
+      .update((request.alwaysCategories ?? []).slice().sort().join(','))
+      .update('\0')
+      .update((request.suppressedCategories ?? []).slice().sort().join(','))
+      .update('\0')
+      .update(JSON.stringify(request.projectContext ?? null))
       .digest('hex');
   }
 

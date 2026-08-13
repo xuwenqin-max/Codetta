@@ -1,24 +1,24 @@
 # Codetta 安装与部署指南
 
-本文适用于 Codetta 1.0.0，以及 VS Code 1.85 或更高版本和兼容版本的 Cursor。
+本文适用于 Codetta 1.1.0，以及 VS Code 1.85 或更高版本和兼容版本的 Cursor。
 
 ## 1. 安装前准备
 
 准备以下两项：
 
 - 已安装的 VS Code 或 Cursor。
-- 从可信来源取得的 `codetta-1.0.0.vsix`。
+- 从可信来源取得的 `codetta-1.1.0.vsix`。
 
 当前正式构建的 SHA-256 是：
 
 ```text
-DEBB64B598074720CAF8CF6B270002B2A9478627645E3A3A496E27EFBCCBE09F
+670D06A7950FAA11BC374ED679ABAF1A856B0392E775B2352C4B2B1792DA754E
 ```
 
 Windows PowerShell 可用以下命令核对文件是否完整：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 ".\codetta-1.0.0.vsix"
+Get-FileHash -Algorithm SHA256 ".\codetta-1.1.0.vsix"
 ```
 
 如果文件内容或版本发生变化，哈希值也会变化，应以该版本发布页面公布的值为准。
@@ -35,7 +35,7 @@ Get-FileHash -Algorithm SHA256 ".\codetta-1.0.0.vsix"
 2. 按 `Ctrl+Shift+X` 打开“扩展”。
 3. 点击扩展面板右上角的 `…`。
 4. 选择 **Install from VSIX… / 从 VSIX 安装…**。
-5. 选择 `codetta-1.0.0.vsix`。
+5. 选择 `codetta-1.1.0.vsix`。
 6. 等待安装完成，然后点击“重新加载”，或关闭并重新打开 VS Code。
 
 Cursor 的操作相同：必须从 Cursor 自己的扩展页面选择 **Install from VSIX…**。
@@ -45,13 +45,13 @@ Cursor 的操作相同：必须从 Cursor 自己的扩展页面选择 **Install 
 在 VSIX 所在目录打开 PowerShell，然后运行：
 
 ```powershell
-code --install-extension ".\codetta-1.0.0.vsix" --force
+code --install-extension ".\codetta-1.1.0.vsix" --force
 ```
 
 安装 Cursor 时改用：
 
 ```powershell
-cursor --install-extension ".\codetta-1.0.0.vsix" --force
+cursor --install-extension ".\codetta-1.1.0.vsix" --force
 ```
 
 `--force` 表示已安装同版本时也重新覆盖安装，适合部署和修复。如果系统提示无法识别 `code` 或 `cursor` 命令，请改用方法一；也可以重新运行编辑器安装程序，并启用“添加到 PATH”选项，然后重新打开 PowerShell。
@@ -67,7 +67,7 @@ code --list-extensions --show-versions
 列表中应出现：
 
 ```text
-xuwenqin-max.codetta@1.0.0
+xuwenqin-max.codetta@1.1.0
 ```
 
 还要进行一次界面验证：
@@ -83,9 +83,11 @@ xuwenqin-max.codetta@1.0.0
 
 - 解释等级：`L4 · 详细`
 - 解释语言：简体中文
-- 解释引擎：本地模式
+- 解释引擎：优先选择“使用编辑器已有 AI”；编辑器不支持时配置自己的 AI（BYOK）
 
-本地模式无需账号、网络或 API Key，代码不会发送到外部服务。点击左侧 Codetta 图标可以调整解释程度、语言、当前文件规则和阅读偏好。右键代码或解释可使用“讲深一点”“讲简单一点”“多讲这类”“少讲这类”等功能。偏好支持撤销和按范围重置。
+Editor AI 使用编辑器账户已有的模型能力和配额，不需要在 Codetta 中粘贴 Key。BYOK 支持 OpenAI、DeepSeek、Qwen 和其他 OpenAI-compatible 服务；API Key 只保存到 VS Code Secret Storage，不会进入项目文件、普通设置或 Git。选择 AI 后，当前需要理解的有限代码上下文会经过敏感文件阻断和凭据脱敏，再交给所选 Provider，调用可能产生服务商费用。
+
+本地结构模式仍可随时选择。它无需账号、网络或 API Key，适合离线、敏感源码和 AI 故障时使用，但对项目业务意图的理解有限。点击左侧 Codetta 图标可以调整解释程度、语言、当前文件规则和阅读偏好。右键代码或解释可使用“讲深一点”“讲简单一点”“多讲这类”“少讲这类”等功能。偏好支持撤销和按范围重置。
 
 ## 7. 没有出现解释时
 
