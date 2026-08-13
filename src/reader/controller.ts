@@ -70,7 +70,7 @@ export class ReaderController implements vscode.Disposable {
   async refresh(options: RefreshOptions = {}): Promise<void> {
     const editor = vscode.window.activeTextEditor;
     const config = readConfiguration();
-    if (!editor || !config.enabled) {
+    if (!editor || !config.enabled || (!config.autoShow && !options.manual)) {
       this.renderer.clear(editor);
       this.setState(config.enabled ? 'idle' : 'disabled');
       return;

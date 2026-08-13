@@ -16,14 +16,28 @@ test('release manifest exposes one dashboard and all provider modes without dupl
   const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as Manifest;
   const contributions = manifest.contributes?.commands ?? [];
   const commands = contributions.map((item) => item.command).filter(Boolean);
-  assert.equal(manifest.version, '1.1.0');
+  assert.equal(manifest.version, '1.1.1');
   assert.equal(new Set(commands).size, commands.length);
   assert.ok(contributions.every((item) => item.category === 'Codetta'));
   assert.ok(contributions.every((item) => !item.title?.startsWith('Codetta:')));
   assert.deepEqual(manifest.contributes?.views?.codetta, [{ id: 'codetta.dashboard', name: 'Code Understanding', type: 'webview' }]);
   assert.deepEqual(manifest.contributes?.configuration?.properties?.['codetta.provider']?.enum, ['local', 'editor-ai', 'openai-compatible']);
   assert.equal(manifest.contributes?.configuration?.properties?.['codetta.provider']?.default, 'editor-ai');
+  assert.equal(manifest.contributes?.configuration?.properties?.['codetta.autoShow']?.default, true);
   assert.ok(manifest.icon && existsSync(manifest.icon));
+});
+
+test('automatic explanations activate independently of the Codetta sidebar', () => {
+  const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as Manifest & { readonly activationEvents?: readonly string[] };
+  const extension = readFileSync('src/extension.ts', 'utf8');
+  const controller = readFileSync('src/reader/controller.ts', 'utf8');
+  assert.ok(manifest.activationEvents?.includes('onStartupFinished'));
+  assert.ok(manifest.activationEvents?.includes('onLanguage:typescript'));
+  assert.ok(manifest.activationEvents?.includes('onLanguage:python'));
+  assert.ok(!manifest.activationEvents?.includes('onView:codetta.dashboard'));
+  assert.match(extension, /await controller\.refresh\(\);\s*void offerOnboarding/);
+  assert.match(controller, /onDidChangeActiveTextEditor\(\(\) => void this\.refresh\(\)\)/);
+  assert.match(controller, /!config\.autoShow && !options\.manual/);
 });
 
 test('dashboard uses a nonce-based content security policy', () => {

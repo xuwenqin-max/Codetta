@@ -1,24 +1,24 @@
 # Codetta 安装与部署指南
 
-本文适用于 Codetta 1.1.0，以及 VS Code 1.85 或更高版本和兼容版本的 Cursor。
+本文适用于 Codetta 1.1.1，以及 VS Code 1.85 或更高版本和兼容版本的 Cursor。
 
 ## 1. 安装前准备
 
 准备以下两项：
 
 - 已安装的 VS Code 或 Cursor。
-- 从可信来源取得的 `codetta-1.1.0.vsix`。
+- 从可信来源取得的 `codetta-1.1.1.vsix`。
 
 当前正式构建的 SHA-256 是：
 
 ```text
-670D06A7950FAA11BC374ED679ABAF1A856B0392E775B2352C4B2B1792DA754E
+A99B78B9D2137A8C772DA81143F91E150E96165E5D087752E41EDE5F4E0DB851
 ```
 
 Windows PowerShell 可用以下命令核对文件是否完整：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 ".\codetta-1.1.0.vsix"
+Get-FileHash -Algorithm SHA256 ".\codetta-1.1.1.vsix"
 ```
 
 如果文件内容或版本发生变化，哈希值也会变化，应以该版本发布页面公布的值为准。
@@ -35,7 +35,7 @@ Get-FileHash -Algorithm SHA256 ".\codetta-1.1.0.vsix"
 2. 按 `Ctrl+Shift+X` 打开“扩展”。
 3. 点击扩展面板右上角的 `…`。
 4. 选择 **Install from VSIX… / 从 VSIX 安装…**。
-5. 选择 `codetta-1.1.0.vsix`。
+5. 选择 `codetta-1.1.1.vsix`。
 6. 等待安装完成，然后点击“重新加载”，或关闭并重新打开 VS Code。
 
 Cursor 的操作相同：必须从 Cursor 自己的扩展页面选择 **Install from VSIX…**。
@@ -45,13 +45,13 @@ Cursor 的操作相同：必须从 Cursor 自己的扩展页面选择 **Install 
 在 VSIX 所在目录打开 PowerShell，然后运行：
 
 ```powershell
-code --install-extension ".\codetta-1.1.0.vsix" --force
+code --install-extension ".\codetta-1.1.1.vsix" --force
 ```
 
 安装 Cursor 时改用：
 
 ```powershell
-cursor --install-extension ".\codetta-1.1.0.vsix" --force
+cursor --install-extension ".\codetta-1.1.1.vsix" --force
 ```
 
 `--force` 表示已安装同版本时也重新覆盖安装，适合部署和修复。如果系统提示无法识别 `code` 或 `cursor` 命令，请改用方法一；也可以重新运行编辑器安装程序，并启用“添加到 PATH”选项，然后重新打开 PowerShell。
@@ -67,7 +67,7 @@ code --list-extensions --show-versions
 列表中应出现：
 
 ```text
-xuwenqin-max.codetta@1.1.0
+xuwenqin-max.codetta@1.1.1
 ```
 
 还要进行一次界面验证：

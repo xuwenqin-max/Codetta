@@ -2,7 +2,7 @@
   "name": "codetta",
   "displayName": "Codetta",
   "description": "An adaptive, non-invasive code understanding layer for unfamiliar projects.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "publisher": "xuwenqin-max",
   "repository": {
     "type": "git",
@@ -34,7 +34,24 @@
     "ai"
   ],
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onLanguage:python",
+    "onLanguage:c",
+    "onLanguage:cpp",
+    "onLanguage:javascript",
+    "onLanguage:javascriptreact",
+    "onLanguage:typescript",
+    "onLanguage:typescriptreact",
+    "onLanguage:java",
+    "onLanguage:sql",
+    "onLanguage:json",
+    "onLanguage:jsonc",
+    "onLanguage:yaml",
+    "onLanguage:toml",
+    "onLanguage:makefile",
+    "onLanguage:cmake",
+    "onLanguage:shellscript",
+    "onLanguage:dockerfile"
   ],
   "main": "./out/extension.js",
   "extensionKind": [
@@ -53,6 +70,11 @@
         "title": "Refresh Explanations",
         "category": "Codetta",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "codetta.toggleAutoShow",
+        "title": "Toggle Automatic Explanations",
+        "category": "Codetta"
       },
       {
         "command": "codetta.explainHere",
@@ -291,6 +313,11 @@
           "type": "boolean",
           "default": true,
           "description": "Show Codetta's non-invasive code explanations."
+        },
+        "codetta.autoShow": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically show explanations whenever a supported code file becomes active. Turn this off to use Codetta only on demand."
         },
         "codetta.level": {
           "type": "integer",

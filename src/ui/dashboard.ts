@@ -14,7 +14,7 @@ interface DashboardMessage {
 }
 
 const allowedCommands = new Set([
-  'codetta.toggle', 'codetta.selectLevel', 'codetta.selectLanguage', 'codetta.configureProvider',
+  'codetta.toggle', 'codetta.toggleAutoShow', 'codetta.selectLevel', 'codetta.selectLanguage', 'codetta.configureProvider',
   'codetta.generateOverview', 'codetta.explainHere', 'codetta.openPreferences', 'codetta.runOnboarding',
   'codetta.configureCurrentFile', 'codetta.clearCache', 'codetta.resetPreferences', 'codetta.openSettings',
 ]);
@@ -156,6 +156,7 @@ export class DashboardProvider implements vscode.WebviewViewProvider, vscode.Dis
     <div class="actions">
       <button class="button primary" data-command="codetta.explainHere">${zh ? '解释当前行' : 'Explain current line'}</button>
       <button class="button" data-command="codetta.toggle">${config.enabled ? (zh ? '关闭阅读层' : 'Turn reader off') : (zh ? '开启阅读层' : 'Turn reader on')}</button>
+      <button class="button" data-command="codetta.toggleAutoShow">${config.autoShow ? (zh ? '自动讲解：开启' : 'Auto explain: on') : (zh ? '自动讲解：关闭' : 'Auto explain: off')}</button>
       <button class="button" data-command="codetta.selectLevel">${zh ? '解释程度' : 'Explanation level'}</button>
       <button class="button" data-command="codetta.selectLanguage">${zh ? '解释语言' : 'Explanation language'}</button>
     </div>

@@ -5,6 +5,7 @@ import type { FilePolicyOptions } from './privacy';
 
 export interface ReaderConfiguration extends FilePolicyOptions {
   readonly enabled: boolean;
+  readonly autoShow: boolean;
   readonly level: ReaderLevel;
   readonly depth: ExplanationDepth;
   readonly language: string;
@@ -24,6 +25,7 @@ export function readConfiguration(): ReaderConfiguration {
   const config = vscode.workspace.getConfiguration('codetta');
   return {
     enabled: config.get<boolean>('enabled', true),
+    autoShow: config.get<boolean>('autoShow', true),
     level: clampLevel(config.get<number>('level', 4)),
     depth: clampDepth(config.get<number>('depth', 2)),
     language: resolveExplanationLanguage(config.get<string>('explanationLanguage', 'zh-CN')),

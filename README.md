@@ -1,5 +1,7 @@
 # Codetta
 
+> Codetta 1.1.1 automatically shows explanations when any supported code file becomes active. Opening the Codetta sidebar is only needed for settings and project overview. Disable **Automatic explanations** from Quick Actions or Settings if you prefer on-demand use.
+
 Codetta 是面向 VS Code、Cursor 及兼容编辑器的“沉浸式代码理解层”。它保留原始代码，在值得解释的位置增加简洁的人类语言说明，帮助第一次接触陌生项目的人更快看懂控制流、数据流、框架行为、风险与工程结构。
 
 Codetta never inserts comments into source files. The original code remains the source of truth; every explanation is a reversible editor-only visual layer.

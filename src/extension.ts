@@ -78,6 +78,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (enabled) await controller.refresh({ forceProvider: true });
     else renderer.clear();
   });
+  register(context, 'codetta.toggleAutoShow', async () => {
+    const config = vscode.workspace.getConfiguration('codetta');
+    const autoShow = !config.get<boolean>('autoShow', true);
+    await config.update('autoShow', autoShow, vscode.ConfigurationTarget.Global);
+    if (autoShow) await controller.refresh({ forceProvider: true });
+    else renderer.clear();
+    void vscode.window.showInformationMessage(autoShow
+      ? 'Codetta 已开启自动讲解：以后打开受支持的代码文件会直接显示理解层。'
+      : 'Codetta 已关闭自动讲解：需要时可手动运行“Refresh Explanations”。');
+  });
   register(context, 'codetta.refresh', () => controller.refresh({ manual: true, forceProvider: true }));
   register(context, 'codetta.explainHere', () => controller.explainHere());
   register(context, 'codetta.explainSelection', () => controller.explainSelection());
@@ -381,6 +391,7 @@ async function quickActions(): Promise<void> {
   const config = readConfiguration();
   const selected = await vscode.window.showQuickPick([
     { label: config.enabled ? '关闭 Codetta' : '开启 Codetta', command: 'codetta.toggle' },
+    { label: config.autoShow ? '自动显示讲解 · 已开启' : '自动显示讲解 · 已关闭', command: 'codetta.toggleAutoShow' },
     { label: `解释程度 · L${config.level}`, command: 'codetta.selectLevel' },
     { label: `解释语言 · ${config.language}`, command: 'codetta.selectLanguage' },
     { label: `AI · ${config.provider}`, command: 'codetta.configureProvider' },

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+- Codetta now activates independently of whether its Activity Bar view has ever been opened.
+- Automatic explanations are enabled by default for every supported code file and workspace.
+- Added a global `codetta.autoShow` preference plus Quick Actions and dashboard controls for users who prefer manual, on-demand explanations.
+- Manual refresh and instant explanation continue to work when automatic display is disabled.
+
 ## 1.1.0 — 2026-08-04
 
 - 将首次设置的默认推荐改为 Editor AI；编辑器未开放模型时优先引导配置 BYOK，本地结构模式保留为明确可选项和自动降级。
