@@ -16,7 +16,7 @@ test('release manifest exposes one dashboard and all provider modes without dupl
   const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as Manifest;
   const contributions = manifest.contributes?.commands ?? [];
   const commands = contributions.map((item) => item.command).filter(Boolean);
-  assert.equal(manifest.version, '1.1.1');
+  assert.equal(manifest.version, '1.1.2');
   assert.equal(new Set(commands).size, commands.length);
   assert.ok(contributions.every((item) => item.category === 'Codetta'));
   assert.ok(contributions.every((item) => !item.title?.startsWith('Codetta:')));
@@ -25,6 +25,8 @@ test('release manifest exposes one dashboard and all provider modes without dupl
   assert.equal(manifest.contributes?.configuration?.properties?.['codetta.provider']?.default, 'editor-ai');
   assert.equal(manifest.contributes?.configuration?.properties?.['codetta.autoShow']?.default, true);
   assert.ok(manifest.icon && existsSync(manifest.icon));
+  assert.ok(existsSync('USER_GUIDE.zh-CN.md'));
+  assert.ok(commands.includes('codetta.openUserGuide'));
 });
 
 test('automatic explanations activate independently of the Codetta sidebar', () => {
@@ -45,6 +47,18 @@ test('dashboard uses a nonce-based content security policy', () => {
   assert.match(source, /Content-Security-Policy/);
   assert.match(source, /style-src 'nonce-\$\{nonce\}'/);
   assert.match(source, /script-src 'nonce-\$\{nonce\}'/);
+});
+
+test('beginner user guide stays discoverable and covers the release-critical workflow', () => {
+  const guide = readFileSync('USER_GUIDE.zh-CN.md', 'utf8');
+  const ignore = readFileSync('.vscodeignore', 'utf8');
+  assert.match(guide, /不要直接双击/);
+  assert.match(guide, /自动显示讲解/);
+  assert.match(guide, /Editor AI/);
+  assert.match(guide, /BYOK/);
+  assert.match(guide, /没有出现解释怎么办/);
+  assert.match(guide, /隐私和费用/);
+  assert.doesNotMatch(ignore, /^USER_GUIDE\.zh-CN\.md$/m);
 });
 
 test('extension source contains no API that writes into an opened workspace', () => {

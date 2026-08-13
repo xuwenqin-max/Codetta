@@ -17,6 +17,7 @@ const allowedCommands = new Set([
   'codetta.toggle', 'codetta.toggleAutoShow', 'codetta.selectLevel', 'codetta.selectLanguage', 'codetta.configureProvider',
   'codetta.generateOverview', 'codetta.explainHere', 'codetta.openPreferences', 'codetta.runOnboarding',
   'codetta.configureCurrentFile', 'codetta.clearCache', 'codetta.resetPreferences', 'codetta.openSettings',
+  'codetta.openUserGuide',
 ]);
 
 export class DashboardProvider implements vscode.WebviewViewProvider, vscode.Disposable {
@@ -159,6 +160,7 @@ export class DashboardProvider implements vscode.WebviewViewProvider, vscode.Dis
       <button class="button" data-command="codetta.toggleAutoShow">${config.autoShow ? (zh ? '自动讲解：开启' : 'Auto explain: on') : (zh ? '自动讲解：关闭' : 'Auto explain: off')}</button>
       <button class="button" data-command="codetta.selectLevel">${zh ? '解释程度' : 'Explanation level'}</button>
       <button class="button" data-command="codetta.selectLanguage">${zh ? '解释语言' : 'Explanation language'}</button>
+      <button class="button" data-command="codetta.openUserGuide">${zh ? '中文使用手册' : 'Chinese user guide'}</button>
     </div>
   </section>
 

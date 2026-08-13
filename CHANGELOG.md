@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.2
+
+- Added a beginner-oriented Chinese installation and usage manual covering setup, automatic explanations, providers, personalization, privacy, upgrades, and troubleshooting.
+- The manual and deployment guide are now included in the installed VSIX.
+- Added **Codetta: Open User Guide** and dashboard/Quick Actions entries so users can reopen the bundled guide inside the editor.
+- Corrected stale 1.1.0 installation examples in the README.
+
 ## 1.1.1
 
 - Codetta now activates independently of whether its Activity Bar view has ever been opened.

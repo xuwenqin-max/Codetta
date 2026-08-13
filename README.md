@@ -24,7 +24,7 @@ Codetta never inserts comments into source files. The original code remains the 
 
 > Windows 用户不要在文件资源管理器里双击 `.vsix`。双击通常会打开 Visual Studio 的 VSIX Installer，而 Codetta 是 VS Code / Cursor 扩展。请在编辑器内安装，或使用下方命令行方法。
 
-1. 下载 `codetta-1.1.0.vsix`。
+1. 下载 `codetta-1.1.2.vsix`。
 2. 在编辑器的扩展页面打开 `…` 菜单。
 3. 选择 **Install from VSIX… / 从 VSIX 安装…**。
 4. 安装完成后重新加载编辑器。
@@ -32,10 +32,11 @@ Codetta never inserts comments into source files. The original code remains the 
 也可以在 PowerShell 中运行：
 
 ```powershell
-code --install-extension ".\codetta-1.1.0.vsix" --force
+code --install-extension ".\codetta-1.1.2.vsix" --force
 ```
 
 完整的安装、验证、升级、卸载和故障排查流程见 [INSTALLATION.md](INSTALLATION.md)。
+面向第一次安装插件用户的逐步中文教程见 [USER_GUIDE.zh-CN.md](USER_GUIDE.zh-CN.md)。安装后也可以在命令面板运行 **Codetta: Open User Guide**。
 
 首次启动会依次询问解释等级、解释语言和解释引擎。推荐使用 **L4 + 简体中文 + 编辑器已有 AI**；如果编辑器没有开放模型能力，则配置自己的 AI（BYOK）。本地结构模式作为离线、敏感文件和 AI 故障时的安全兜底。之后可点击状态栏中的 `Codetta · L4 · 中文` 随时更改。
 

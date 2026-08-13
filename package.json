@@ -2,7 +2,7 @@
   "name": "codetta",
   "displayName": "Codetta",
   "description": "An adaptive, non-invasive code understanding layer for unfamiliar projects.",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "publisher": "xuwenqin-max",
   "repository": {
     "type": "git",
@@ -201,6 +201,11 @@
       {
         "command": "codetta.openSettings",
         "title": "Open All Settings",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.openUserGuide",
+        "title": "Open User Guide",
         "category": "Codetta"
       }
     ],

@@ -119,6 +119,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     void vscode.window.showInformationMessage('Codetta 解释缓存已清除；源码和个人偏好没有变化。');
   });
   register(context, 'codetta.openSettings', () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:xuwenqin-max.codetta'));
+  register(context, 'codetta.openUserGuide', async () => {
+    const guide = vscode.Uri.joinPath(context.extensionUri, 'USER_GUIDE.zh-CN.md');
+    await vscode.commands.executeCommand('markdown.showPreview', guide);
+  });
   register(context, 'codetta.runOnboarding', () => runOnboarding(context, editorAIProvider, openAIProvider));
   register(context, 'codetta.quickActions', quickActions);
 
@@ -398,6 +402,7 @@ async function quickActions(): Promise<void> {
     { label: `外观 · ${config.appearance}`, command: 'codetta.selectAppearance' },
     { label: `Accent · ${config.accent}`, command: 'codetta.selectAccent' },
     { label: '我的阅读偏好', command: 'codetta.openPreferences' },
+    { label: '打开中文使用手册', command: 'codetta.openUserGuide' },
   ], { title: 'Codetta' });
   if (selected) await vscode.commands.executeCommand(selected.command);
 }
