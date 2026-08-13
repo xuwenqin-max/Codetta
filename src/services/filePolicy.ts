@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { ReaderConfiguration } from './configuration';
-import { canExplainInline } from './privacy';
+import { canExplainAllCode, canExplainInline } from './privacy';
 
 type PolicyDecision = 'allow' | 'deny';
 
@@ -33,14 +33,17 @@ export class FilePolicyStore implements vscode.Disposable {
     this.emitter.dispose();
   }
 
-  canExplain(filePath: string, languageId: string, config: ReaderConfiguration): boolean {
+  canExplain(filePath: string, languageId: string, config: ReaderConfiguration, manual = false): boolean {
+    if (config.autoExplainAll && !manual) {
+      return canExplainAllCode(filePath, languageId, config);
+    }
     const relative = normalizeRelativePath(filePath);
     const fileDecision = this.workspaceState.get<WorkspacePolicyState>(workspaceKey, emptyWorkspace).files[relative];
-    if (fileDecision) return fileDecision === 'allow';
+    if (fileDecision) return fileDecision === 'allow' && canExplainAllCode(filePath, languageId, { ...config, explainDocumentation: true });
     const extension = policyExtension(filePath);
     const extensionDecision = this.globalState.get<GlobalPolicyState>(globalKey, emptyGlobal).extensions[extension];
-    if (extensionDecision) return extensionDecision === 'allow';
-    return canExplainInline(filePath, languageId, config);
+    if (extensionDecision) return extensionDecision === 'allow' && canExplainAllCode(filePath, languageId, { ...config, explainDocumentation: true });
+    return manual ? canExplainInline(filePath, languageId, config) : false;
   }
 
   async setCurrentFile(filePath: string, decision: PolicyDecision | undefined): Promise<void> {

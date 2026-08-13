@@ -80,13 +80,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
   register(context, 'codetta.toggleAutoShow', async () => {
     const config = vscode.workspace.getConfiguration('codetta');
-    const autoShow = !config.get<boolean>('autoShow', true);
-    await config.update('autoShow', autoShow, vscode.ConfigurationTarget.Global);
-    if (autoShow) await controller.refresh({ forceProvider: true });
+    const autoExplainAll = !config.get<boolean>('autoExplainAll', true);
+    await config.update('autoExplainAll', autoExplainAll, vscode.ConfigurationTarget.Global);
+    if (autoExplainAll) await controller.refresh({ forceProvider: true });
     else renderer.clear();
-    void vscode.window.showInformationMessage(autoShow
-      ? 'Codetta 已开启自动讲解：以后打开受支持的代码文件会直接显示理解层。'
-      : 'Codetta 已关闭自动讲解：需要时可手动运行“Refresh Explanations”。');
+    void vscode.window.showInformationMessage(autoExplainAll
+      ? '“默认全部自动讲解”已开启：所有可安全读取的代码文本类型都会自动显示理解层。'
+      : '“默认全部自动讲解”已关闭：现在仅自动讲解你按文件或扩展名明确开启的类型。');
   });
   register(context, 'codetta.refresh', () => controller.refresh({ manual: true, forceProvider: true }));
   register(context, 'codetta.explainHere', () => controller.explainHere());
@@ -336,6 +336,7 @@ async function configureCurrentFile(store: FilePolicyStore): Promise<void> {
   const pathLabel = vscode.workspace.asRelativePath(editor.document.uri, false);
   const extension = policyExtension(editor.document.uri.fsPath);
   const selected = await vscode.window.showQuickPick([
+    { label: readConfiguration().autoExplainAll ? '$(check) 默认全部自动讲解：已开启' : '默认全部自动讲解：已关闭', description: '总开关；开启时无需逐类配置', scope: 'all' as const, decision: undefined },
     { label: '只为当前文件开启解释', description: pathLabel, scope: 'file' as const, decision: 'allow' as const },
     { label: '只为当前文件关闭解释', description: pathLabel, scope: 'file' as const, decision: 'deny' as const },
     { label: '恢复当前文件默认规则', description: pathLabel, scope: 'file' as const, decision: undefined },
@@ -344,6 +345,10 @@ async function configureCurrentFile(store: FilePolicyStore): Promise<void> {
     { label: `恢复 ${extension} 的默认规则`, description: '全局规则', scope: 'extension' as const, decision: undefined },
   ], { title: 'Codetta 当前文件规则' });
   if (!selected) return;
+  if (selected.scope === 'all') {
+    await vscode.commands.executeCommand('codetta.toggleAutoShow');
+    return;
+  }
   if (selected.scope === 'file') await store.setCurrentFile(editor.document.uri.fsPath, selected.decision);
   else await store.setExtension(extension, selected.decision);
   void vscode.window.showInformationMessage('文件解释规则已更新；源码内容没有变化。');
@@ -395,7 +400,7 @@ async function quickActions(): Promise<void> {
   const config = readConfiguration();
   const selected = await vscode.window.showQuickPick([
     { label: config.enabled ? '关闭 Codetta' : '开启 Codetta', command: 'codetta.toggle' },
-    { label: config.autoShow ? '自动显示讲解 · 已开启' : '自动显示讲解 · 已关闭', command: 'codetta.toggleAutoShow' },
+    { label: config.autoExplainAll ? '默认全部自动讲解 · 已开启' : '默认全部自动讲解 · 已关闭', command: 'codetta.toggleAutoShow' },
     { label: `解释程度 · L${config.level}`, command: 'codetta.selectLevel' },
     { label: `解释语言 · ${config.language}`, command: 'codetta.selectLanguage' },
     { label: `AI · ${config.provider}`, command: 'codetta.configureProvider' },

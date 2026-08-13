@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   canExplainInline,
+  canExplainAllCode,
   canSendToExternalProvider,
   classifyFile,
   redactPotentialSecrets,
@@ -21,6 +22,16 @@ test('classifies sensitive, vendor, generated, test, documentation and source pa
   assert.equal(classifyFile('src/user.test.ts'), 'test');
   assert.equal(classifyFile('README.md'), 'documentation');
   assert.equal(classifyFile('src/main.ts'), 'first-party');
+});
+
+test('default explain-all mode accepts every safe code language while preserving hard safety exclusions', () => {
+  assert.equal(canExplainAllCode('src/device.customlang', 'my-new-language', defaults), true);
+  assert.equal(canExplainAllCode('vendor/library.rs', 'rust', defaults), true);
+  assert.equal(canExplainAllCode('generated/client.go', 'go', defaults), true);
+  assert.equal(canExplainAllCode('.env', 'properties', defaults), false);
+  assert.equal(canExplainAllCode('dist/app.js', 'javascript', defaults), false);
+  assert.equal(canExplainAllCode('firmware/app.bin', 'plaintext', defaults), false);
+  assert.equal(canExplainAllCode('notes.txt', 'plaintext', defaults), false);
 });
 
 test('default inline policy protects secrets and avoids docs/vendor noise', () => {

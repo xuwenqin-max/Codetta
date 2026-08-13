@@ -157,7 +157,7 @@ export class DashboardProvider implements vscode.WebviewViewProvider, vscode.Dis
     <div class="actions">
       <button class="button primary" data-command="codetta.explainHere">${zh ? '解释当前行' : 'Explain current line'}</button>
       <button class="button" data-command="codetta.toggle">${config.enabled ? (zh ? '关闭阅读层' : 'Turn reader off') : (zh ? '开启阅读层' : 'Turn reader on')}</button>
-      <button class="button" data-command="codetta.toggleAutoShow">${config.autoShow ? (zh ? '自动讲解：开启' : 'Auto explain: on') : (zh ? '自动讲解：关闭' : 'Auto explain: off')}</button>
+      <button class="button" data-command="codetta.toggleAutoShow">${config.autoExplainAll ? (zh ? '默认全部自动讲解：开启' : 'Auto explain all: on') : (zh ? '默认全部自动讲解：关闭' : 'Auto explain all: off')}</button>
       <button class="button" data-command="codetta.selectLevel">${zh ? '解释程度' : 'Explanation level'}</button>
       <button class="button" data-command="codetta.selectLanguage">${zh ? '解释语言' : 'Explanation language'}</button>
       <button class="button" data-command="codetta.openUserGuide">${zh ? '中文使用手册' : 'Chinese user guide'}</button>

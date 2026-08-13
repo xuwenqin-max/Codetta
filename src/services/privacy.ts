@@ -77,6 +77,18 @@ export function canExplainInline(
   return supportedLanguages.has(languageId) || role === 'configuration' || role === 'build';
 }
 
+/**
+ * Broad automatic mode: explain every readable code-like text document, including
+ * languages Codetta has not seen before. Secret, binary, build-output and ordinary
+ * documentation files stay outside this promise.
+ */
+export function canExplainAllCode(filePath: string, languageId: string, options: FilePolicyOptions): boolean {
+  const role = classifyFile(filePath);
+  if (role === 'sensitive' || role === 'binary' || role === 'artifact') return false;
+  if (role === 'documentation') return options.explainDocumentation;
+  return !['plaintext', 'log', 'search-result'].includes(languageId);
+}
+
 export function canSendToExternalProvider(filePath: string): boolean {
   const role = classifyFile(filePath);
   return role !== 'sensitive' && role !== 'binary' && role !== 'artifact';

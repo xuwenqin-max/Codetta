@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.3
+
+- Added the default-on **默认全部自动讲解** master switch.
+- With the master switch on, every safely readable code-text type is explained automatically, including unknown languages, tests, generated code and vendor code; users no longer need to configure each extension first.
+- With the master switch off, automatic explanations become opt-in through the existing current-file and extension rules.
+- Secret files, binaries, build artifacts and ordinary plaintext remain hard safety exclusions.
+- Updated the single customer user manual for the new policy hierarchy.
+
 ## 1.1.2
 
 - Added a beginner-oriented Chinese installation and usage manual covering setup, automatic explanations, providers, personalization, privacy, upgrades, and troubleshooting.
@@ -11,7 +19,7 @@
 
 - Codetta now activates independently of whether its Activity Bar view has ever been opened.
 - Automatic explanations are enabled by default for every supported code file and workspace.
-- Added a global `codetta.autoShow` preference plus Quick Actions and dashboard controls for users who prefer manual, on-demand explanations.
+- Added the earlier automatic-display preference plus Quick Actions and dashboard controls for users who prefer manual, on-demand explanations.
 - Manual refresh and instant explanation continue to work when automatic display is disabled.
 
 ## 1.1.0 — 2026-08-04

@@ -16,14 +16,14 @@ test('release manifest exposes one dashboard and all provider modes without dupl
   const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as Manifest;
   const contributions = manifest.contributes?.commands ?? [];
   const commands = contributions.map((item) => item.command).filter(Boolean);
-  assert.equal(manifest.version, '1.1.2');
+  assert.equal(manifest.version, '1.1.3');
   assert.equal(new Set(commands).size, commands.length);
   assert.ok(contributions.every((item) => item.category === 'Codetta'));
   assert.ok(contributions.every((item) => !item.title?.startsWith('Codetta:')));
   assert.deepEqual(manifest.contributes?.views?.codetta, [{ id: 'codetta.dashboard', name: 'Code Understanding', type: 'webview' }]);
   assert.deepEqual(manifest.contributes?.configuration?.properties?.['codetta.provider']?.enum, ['local', 'editor-ai', 'openai-compatible']);
   assert.equal(manifest.contributes?.configuration?.properties?.['codetta.provider']?.default, 'editor-ai');
-  assert.equal(manifest.contributes?.configuration?.properties?.['codetta.autoShow']?.default, true);
+  assert.equal(manifest.contributes?.configuration?.properties?.['codetta.autoExplainAll']?.default, true);
   assert.ok(manifest.icon && existsSync(manifest.icon));
   assert.ok(existsSync('用户使用手册.md'));
   assert.equal(existsSync('INSTALLATION.md'), false);
@@ -40,7 +40,7 @@ test('automatic explanations activate independently of the Codetta sidebar', () 
   assert.ok(!manifest.activationEvents?.includes('onView:codetta.dashboard'));
   assert.match(extension, /await controller\.refresh\(\);\s*void offerOnboarding/);
   assert.match(controller, /onDidChangeActiveTextEditor\(\(\) => void this\.refresh\(\)\)/);
-  assert.match(controller, /!config\.autoShow && !options\.manual/);
+  assert.match(controller, /filePolicy\.canExplain[\s\S]{0,160}Boolean\(options\.manual\)/);
 });
 
 test('dashboard uses a nonce-based content security policy', () => {
@@ -54,7 +54,7 @@ test('beginner user guide stays discoverable and covers the release-critical wor
   const guide = readFileSync('用户使用手册.md', 'utf8');
   const ignore = readFileSync('.vscodeignore', 'utf8');
   assert.match(guide, /不要直接双击/);
-  assert.match(guide, /自动显示讲解/);
+  assert.match(guide, /默认全部自动讲解/);
   assert.match(guide, /Editor AI/);
   assert.match(guide, /BYOK/);
   assert.match(guide, /打开代码后没有解释/);

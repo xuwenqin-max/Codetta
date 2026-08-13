@@ -2,7 +2,7 @@
   "name": "codetta",
   "displayName": "Codetta",
   "description": "An adaptive, non-invasive code understanding layer for unfamiliar projects.",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "publisher": "xuwenqin-max",
   "repository": {
     "type": "git",
@@ -73,7 +73,7 @@
       },
       {
         "command": "codetta.toggleAutoShow",
-        "title": "Toggle Automatic Explanations",
+        "title": "Toggle Default Auto Explain All",
         "category": "Codetta"
       },
       {
@@ -319,10 +319,10 @@
           "default": true,
           "description": "Show Codetta's non-invasive code explanations."
         },
-        "codetta.autoShow": {
+        "codetta.autoExplainAll": {
           "type": "boolean",
           "default": true,
-          "description": "Automatically show explanations whenever a supported code file becomes active. Turn this off to use Codetta only on demand."
+          "description": "默认全部自动讲解：自动解释所有可安全读取的代码文本类型。关闭后，仅自动解释用户按当前文件或扩展名明确开启的文件。敏感文件、二进制和构建产物始终排除。"
         },
         "codetta.level": {
           "type": "integer",
