@@ -25,7 +25,8 @@ test('release manifest exposes one dashboard and all provider modes without dupl
   assert.equal(manifest.contributes?.configuration?.properties?.['codetta.provider']?.default, 'editor-ai');
   assert.equal(manifest.contributes?.configuration?.properties?.['codetta.autoShow']?.default, true);
   assert.ok(manifest.icon && existsSync(manifest.icon));
-  assert.ok(existsSync('USER_GUIDE.zh-CN.md'));
+  assert.ok(existsSync('用户使用手册.md'));
+  assert.equal(existsSync('INSTALLATION.md'), false);
   assert.ok(commands.includes('codetta.openUserGuide'));
 });
 
@@ -50,15 +51,15 @@ test('dashboard uses a nonce-based content security policy', () => {
 });
 
 test('beginner user guide stays discoverable and covers the release-critical workflow', () => {
-  const guide = readFileSync('USER_GUIDE.zh-CN.md', 'utf8');
+  const guide = readFileSync('用户使用手册.md', 'utf8');
   const ignore = readFileSync('.vscodeignore', 'utf8');
   assert.match(guide, /不要直接双击/);
   assert.match(guide, /自动显示讲解/);
   assert.match(guide, /Editor AI/);
   assert.match(guide, /BYOK/);
-  assert.match(guide, /没有出现解释怎么办/);
-  assert.match(guide, /隐私和费用/);
-  assert.doesNotMatch(ignore, /^USER_GUIDE\.zh-CN\.md$/m);
+  assert.match(guide, /打开代码后没有解释/);
+  assert.match(guide, /隐私、数据和费用/);
+  assert.doesNotMatch(ignore, /^用户使用手册\.md$/m);
 });
 
 test('extension source contains no API that writes into an opened workspace', () => {

@@ -120,7 +120,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
   register(context, 'codetta.openSettings', () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:xuwenqin-max.codetta'));
   register(context, 'codetta.openUserGuide', async () => {
-    const guide = vscode.Uri.joinPath(context.extensionUri, 'USER_GUIDE.zh-CN.md');
+    const guide = vscode.Uri.joinPath(context.extensionUri, '用户使用手册.md');
     await vscode.commands.executeCommand('markdown.showPreview', guide);
   });
   register(context, 'codetta.runOnboarding', () => runOnboarding(context, editorAIProvider, openAIProvider));

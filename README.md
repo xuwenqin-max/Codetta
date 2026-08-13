@@ -35,8 +35,7 @@ Codetta never inserts comments into source files. The original code remains the 
 code --install-extension ".\codetta-1.1.2.vsix" --force
 ```
 
-完整的安装、验证、升级、卸载和故障排查流程见 [INSTALLATION.md](INSTALLATION.md)。
-面向第一次安装插件用户的逐步中文教程见 [USER_GUIDE.zh-CN.md](USER_GUIDE.zh-CN.md)。安装后也可以在命令面板运行 **Codetta: Open User Guide**。
+完整的安装部署、首次配置、功能使用、升级卸载和故障排查统一见 [用户使用手册](用户使用手册.md)。安装后也可以在命令面板运行 **Codetta: Open User Guide**。
 
 首次启动会依次询问解释等级、解释语言和解释引擎。推荐使用 **L4 + 简体中文 + 编辑器已有 AI**；如果编辑器没有开放模型能力，则配置自己的 AI（BYOK）。本地结构模式作为离线、敏感文件和 AI 故障时的安全兜底。之后可点击状态栏中的 `Codetta · L4 · 中文` 随时更改。
 
