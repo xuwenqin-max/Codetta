@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzeText, createInstantCandidate } from '../reader/analyzer';
+import { analyzeText, createInstantCandidate, isL5ExplainableLine } from '../reader/analyzer';
 
 test('L1 keeps high-value embedded concurrency but filters basic await teaching', () => {
   const text = [
@@ -131,6 +131,18 @@ test('L5 stays selective while showing materially more than L1', () => {
   const l5 = analyzeText(text, 'typescript', { level: 5, density: 1 });
   assert.ok(l5.length > l1.length);
   assert.ok(l5.length < text.split('\n').length);
+});
+
+test('L5 exhaustive coverage includes every non-empty code line, including delimiters', () => {
+  const lines = [
+    "import { run } from './runner';",
+    'if (ready) {',
+    '  run();',
+    '}',
+    '  // human-written comment',
+    '',
+  ];
+  assert.deepEqual(lines.map((line) => isL5ExplainableLine(line, 'typescript')), [true, true, true, true, false, false]);
 });
 
 test('local visible-region analysis stays fast on a large synthetic file', () => {

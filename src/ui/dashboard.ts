@@ -16,6 +16,7 @@ interface DashboardMessage {
 const allowedCommands = new Set([
   'codetta.toggle', 'codetta.toggleAutoShow', 'codetta.selectLevel', 'codetta.selectLanguage', 'codetta.configureProvider',
   'codetta.generateOverview', 'codetta.explainHere', 'codetta.openPreferences', 'codetta.runOnboarding',
+  'codetta.toggleAutoProjectOverview', 'codetta.toggleAutoProjectAiEnhancement',
   'codetta.configureCurrentFile', 'codetta.clearCache', 'codetta.resetPreferences', 'codetta.openSettings',
   'codetta.openUserGuide',
 ]);
@@ -158,6 +159,8 @@ export class DashboardProvider implements vscode.WebviewViewProvider, vscode.Dis
       <button class="button primary" data-command="codetta.explainHere">${zh ? '解释当前行' : 'Explain current line'}</button>
       <button class="button" data-command="codetta.toggle">${config.enabled ? (zh ? '关闭阅读层' : 'Turn reader off') : (zh ? '开启阅读层' : 'Turn reader on')}</button>
       <button class="button" data-command="codetta.toggleAutoShow">${config.autoExplainAll ? (zh ? '默认全部自动讲解：开启' : 'Auto explain all: on') : (zh ? '默认全部自动讲解：关闭' : 'Auto explain all: off')}</button>
+      <button class="button" data-command="codetta.toggleAutoProjectOverview">${config.autoProjectOverview ? (zh ? '自动项目导览：开启' : 'Auto project guide: on') : (zh ? '自动项目导览：关闭' : 'Auto project guide: off')}</button>
+      <button class="button" data-command="codetta.toggleAutoProjectAiEnhancement">${config.autoProjectAiEnhancement ? (zh ? '项目导览 AI 增强：开启' : 'Project guide AI: on') : (zh ? '项目导览 AI 增强：关闭' : 'Project guide AI: off')}</button>
       <button class="button" data-command="codetta.selectLevel">${zh ? '解释程度' : 'Explanation level'}</button>
       <button class="button" data-command="codetta.selectLanguage">${zh ? '解释语言' : 'Explanation language'}</button>
       <button class="button" data-command="codetta.openUserGuide">${zh ? '中文使用手册' : 'Chinese user guide'}</button>
@@ -214,7 +217,7 @@ function renderProject(project: ProjectOverview, zh: boolean): string {
 }
 
 function emptyProject(zh: boolean): string {
-  return `<div class="card"><h3>${zh ? '还没有项目地图' : 'No project map yet'}</h3><p class="muted">${zh ? '先进行本地扫描；只有你主动选择 AI 增强时才会发送经过筛选的代码片段。' : 'Start locally. Filtered snippets are sent only when you explicitly choose AI enrichment.'}</p><button class="button primary" style="width:100%;margin-top:9px" data-command="codetta.generateOverview">${zh ? '生成项目速览' : 'Generate project overview'}</button></div>`;
+  return `<div class="card"><h3>${zh ? '正在等待项目导览' : 'Waiting for project guide'}</h3><p class="muted">${zh ? '打开项目后会自动完成本地扫描；AI 增强首次发送前仍会询问。' : 'A local scan runs automatically after opening a project; AI enhancement still asks before the first upload.'}</p><button class="button primary" style="width:100%;margin-top:9px" data-command="codetta.generateOverview">${zh ? '立即刷新项目导览' : 'Refresh project guide now'}</button></div>`;
 }
 
 function renderLinks(links: readonly ProjectLink[], numbered = false): string {

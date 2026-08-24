@@ -109,7 +109,10 @@ export interface OpenAICompatibleSettings {
 
 export class OpenAICompatibleProvider implements ExplanationProvider {
   readonly id = 'openai-compatible';
-  readonly label = 'OpenAI-compatible';
+
+  get label(): string {
+    return `BYOK · ${this.settings().model || 'OpenAI-compatible'}`;
+  }
 
   constructor(
     private readonly secrets: vscode.SecretStorage,
@@ -138,7 +141,7 @@ export class OpenAICompatibleProvider implements ExplanationProvider {
     const body = {
       model: settings.model,
       temperature: 0.15,
-      max_tokens: Math.max(900, Math.min(3600, (request.maxExplanations ?? 8) * 280)),
+      max_tokens: Math.max(900, Math.min(24000, (request.maxExplanations ?? 8) * 180)),
       messages: [
         { role: 'system', content: systemPrompt(request.targetLanguage, request.level, request.depth) },
         { role: 'user', content: userPrompt(request) },
@@ -170,7 +173,7 @@ export class OpenAICompatibleProvider implements ExplanationProvider {
     const body = {
       model: settings.model,
       temperature: 0.1,
-      max_tokens: 2400,
+      max_tokens: 9000,
       messages: [
         { role: 'system', content: projectSystemPrompt(request.targetLanguage) },
         { role: 'user', content: projectUserPrompt(request) },
@@ -265,9 +268,14 @@ function systemPrompt(language: string, level: number, depth: number): string {
     'Prefer function or block purpose, domain rules, data flow, module boundaries, side effects, hidden constraints, and why the next step depends on this code.',
     'Only explain framework or language mechanics when they materially change project behavior.',
     'Do not mechanically restate names or operations. Do not invent business reasons, callers, files, or effects not supported by the supplied context.',
-    'When context is insufficient, say so explicitly or use cautious wording. Keep summary to one short sentence.',
+    'When context is insufficient, say so explicitly or use cautious wording. Keep summary to one short sentence; make detail 1-3 short concrete sentences.',
     'One fact, one home: avoid repeating the same fact across candidates.',
-    'Choose the few locations that most help a newcomer understand what this code is doing. Do not produce one explanation per line.',
+    level === 5
+      ? 'L5 is exhaustive teaching mode. Return exactly one clear explanation for every supplied localStructuralSignal, in source order. Explain each meaningful statement separately; do not collapse a block into one vague summary.'
+      : 'Choose the few locations that most help a newcomer understand what this code is doing. Do not produce one explanation per line.',
+    level === 5
+      ? 'For L5, each summary must say in plain concrete language what this exact statement does now, what data it reads or changes, and why the next code depends on it. Avoid abstract phrases such as "handles logic" or "manages state" unless immediately made concrete.'
+      : 'Use concrete language and avoid vague phrases.',
     `Allowed categories: ${knowledgeCategories.join(', ')}. Allowed kinds: function, block, line.`,
     'Line numbers must come from the supplied numbered context. Never create a location outside it.',
     'Return only JSON: {"explanations":[{"line":number,"endLine":number optional,"category":string,"kind":string,"summary":string,"detail":string,"confidence":"high"|"medium"|"low"}]}.',
@@ -280,10 +288,11 @@ function projectSystemPrompt(language: string): string {
     `Write user-facing text in ${language}.`,
     'Use only the supplied evidence. Never invent a file, line, command, dependency, or business purpose.',
     'Mark every inference that is not directly proven as uncertain.',
-    'Return only one JSON object with keys: summary, coreFlow, modules, commands, keyParameters, uncertainties.',
+    'Return only one JSON object with keys: summary, coreFlow, modules, commands, keyParameters, uncertainties, fileSummaries.',
     'coreFlow and keyParameters items: {"relativePath":string,"line":number optional,"reason":string}.',
     'modules items: {"name":string,"responsibility":string,"evidence":[same link shape]}.',
     'commands items: {"label":string,"command":string,"evidence":same link shape optional}.',
+    'fileSummaries items: {"relativePath":string,"summary":string,"detail":string}. Write one concrete single-line summary and one evidence-backed hover detail for every supplied evidence file.',
     'Keep it scannable: at most 6 flow steps, 8 modules, 6 commands, 8 parameters and 6 uncertainties.',
   ].join('\n');
 }

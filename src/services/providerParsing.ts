@@ -1,4 +1,4 @@
-import type { ProjectAnalysisRequest, ProjectLink, ProjectModule, ProjectOverview } from '../core/types';
+import type { ProjectAnalysisRequest, ProjectFileSummary, ProjectLink, ProjectModule, ProjectOverview } from '../core/types';
 
 export class ProviderPayloadError extends Error {
   override readonly name = 'ProviderPayloadError';
@@ -23,6 +23,7 @@ export function parseProjectOverviewResponse(content: string, request: ProjectAn
   const modules = parseModules(parsed.modules, allowedPaths);
   const commands = parseCommands(parsed.commands, allowedPaths, request);
   const uncertainties = parseStrings(parsed.uncertainties, 6);
+  const fileSummaries = parseFileSummaries(parsed.fileSummaries, allowedPaths);
   const summary = typeof parsed.summary === 'string' && parsed.summary.trim()
     ? parsed.summary.trim().slice(0, 600)
     : request.localOverview.summary;
@@ -37,7 +38,24 @@ export function parseProjectOverviewResponse(content: string, request: ProjectAn
     generatedAt: Date.now(),
     source: 'ai',
     providerLabel: 'AI',
+    fileSummaries: fileSummaries.length ? fileSummaries : request.localOverview.fileSummaries,
   };
+}
+
+function parseFileSummaries(value: unknown, allowedPaths: ReadonlySet<string>): ProjectFileSummary[] {
+  if (!Array.isArray(value)) return [];
+  const result: ProjectFileSummary[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.relativePath !== 'string'
+      || typeof item.summary !== 'string' || typeof item.detail !== 'string') continue;
+    if (!allowedPaths.has(item.relativePath)) continue;
+    const summary = item.summary.trim().replace(/\s+/g, ' ').slice(0, 90);
+    const detail = item.detail.trim().slice(0, 600);
+    if (!summary || !detail) continue;
+    result.push({ relativePath: item.relativePath, summary, detail });
+    if (result.length >= 72) break;
+  }
+  return result;
 }
 
 function parseLinks(value: unknown, allowedPaths: ReadonlySet<string>, limit: number): ProjectLink[] {

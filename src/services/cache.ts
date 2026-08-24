@@ -22,6 +22,8 @@ export class ExplanationCache {
 
   keyFor(request: ExplanationRequest, providerId: string): string {
     return createHash('sha256')
+      .update('codetta-semantic-v2')
+      .update('\0')
       .update(providerId)
       .update('\0')
       .update(request.languageId)

@@ -6,6 +6,8 @@ import type { FilePolicyOptions } from './privacy';
 export interface ReaderConfiguration extends FilePolicyOptions {
   readonly enabled: boolean;
   readonly autoExplainAll: boolean;
+  readonly autoProjectOverview: boolean;
+  readonly autoProjectAiEnhancement: boolean;
   readonly level: ReaderLevel;
   readonly depth: ExplanationDepth;
   readonly language: string;
@@ -26,6 +28,8 @@ export function readConfiguration(): ReaderConfiguration {
   return {
     enabled: config.get<boolean>('enabled', true),
     autoExplainAll: config.get<boolean>('autoExplainAll', true),
+    autoProjectOverview: config.get<boolean>('autoProjectOverview', true),
+    autoProjectAiEnhancement: config.get<boolean>('autoProjectAiEnhancement', true),
     level: clampLevel(config.get<number>('level', 4)),
     depth: clampDepth(config.get<number>('depth', 2)),
     language: resolveExplanationLanguage(config.get<string>('explanationLanguage', 'zh-CN')),

@@ -12,11 +12,14 @@ import { providerPresets } from './services/providerPresets';
 import { EditorAIProvider, OpenAICompatibleProvider, ProviderError } from './services/providers';
 import { LocalExplanationProvider } from './services/localProvider';
 import { DashboardProvider } from './ui/dashboard';
+import { ProjectMapProvider } from './ui/projectMap';
 import { CodettaStatusBar } from './ui/statusBar';
 
 const onboardingCompleteKey = 'codetta.onboarding.complete.v2';
 const onboardingPromptedKey = 'codetta.onboarding.prompted.v2';
 const projectConsentKey = 'codetta.projectAiConsent.v1';
+const projectConsentPromptedKey = 'codetta.projectAiConsentPrompted.v1';
+let projectScanGeneration = 0;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   if (!context.globalState.get<boolean>(onboardingCompleteKey, false) && !hasExplicitProviderSetting()) {
@@ -55,11 +58,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
   const scanner = new ProjectScanner();
   const dashboard = new DashboardProvider(preferences, renderer, filePolicy);
+  const projectMap = new ProjectMapProvider();
   const status = new CodettaStatusBar();
 
   context.subscriptions.push(
-    output, renderer, preferences, filePolicy, controller, dashboard, status,
+    output, renderer, preferences, filePolicy, controller, dashboard, projectMap, status,
     vscode.window.registerWebviewViewProvider('codetta.dashboard', dashboard, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.window.registerTreeDataProvider('codetta.projectMap', projectMap),
     vscode.languages.registerCodeLensProvider({ scheme: 'file' }, renderer),
     controller.onDidChangeState((state) => { status.setState(state); dashboard.refresh(); }),
     vscode.window.onDidChangeActiveTextEditor(() => dashboard.refresh()),
@@ -68,6 +73,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       status.update();
       dashboard.refresh();
       void updateEnabledContext();
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      void generateOverview(context, scanner, dashboard, projectMap, providerFor, true);
     }),
   );
 
@@ -88,6 +96,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       ? '“默认全部自动讲解”已开启：所有可安全读取的代码文本类型都会自动显示理解层。'
       : '“默认全部自动讲解”已关闭：现在仅自动讲解你按文件或扩展名明确开启的类型。');
   });
+  register(context, 'codetta.toggleAutoProjectOverview', async () => {
+    const config = vscode.workspace.getConfiguration('codetta');
+    const enabled = !config.get<boolean>('autoProjectOverview', true);
+    await config.update('autoProjectOverview', enabled, vscode.ConfigurationTarget.Global);
+    if (enabled) void vscode.commands.executeCommand('codetta.refreshProjectMap');
+    void vscode.window.showInformationMessage(enabled ? '自动项目导览已开启。' : '自动项目导览已关闭；现有导览会保留到窗口关闭。');
+  });
+  register(context, 'codetta.toggleAutoProjectAiEnhancement', async () => {
+    const config = vscode.workspace.getConfiguration('codetta');
+    const enabled = !config.get<boolean>('autoProjectAiEnhancement', true);
+    await config.update('autoProjectAiEnhancement', enabled, vscode.ConfigurationTarget.Global);
+    if (enabled) void vscode.commands.executeCommand('codetta.refreshProjectMap');
+    void vscode.window.showInformationMessage(enabled ? '项目导览 AI 自动增强已开启；首次发送前仍会询问。' : '项目导览 AI 自动增强已关闭。');
+  });
   register(context, 'codetta.refresh', () => controller.refresh({ manual: true, forceProvider: true }));
   register(context, 'codetta.explainHere', () => controller.explainHere());
   register(context, 'codetta.explainSelection', () => controller.explainSelection());
@@ -105,13 +127,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   register(context, 'codetta.selectAccent', selectAccent);
   register(context, 'codetta.resetPreferences', () => resetPreferences(preferences));
   register(context, 'codetta.openPreferences', () => openPreferences(preferences));
-  register(context, 'codetta.configureProvider', () => configureProvider(editorAIProvider, openAIProvider));
+  register(context, 'codetta.configureProvider', () => configureProvider(context, editorAIProvider, openAIProvider));
   register(context, 'codetta.testConnection', () => testConnection(providerFor(readConfiguration().provider)));
   register(context, 'codetta.deleteApiKey', async () => {
     await openAIProvider.deleteApiKey();
     void vscode.window.showInformationMessage('Codetta 已从 Secret Storage 删除 BYOK API Key。');
   });
-  register(context, 'codetta.generateOverview', () => generateOverview(context, scanner, dashboard, providerFor));
+  register(context, 'codetta.generateOverview', () => generateOverview(context, scanner, dashboard, projectMap, providerFor, false));
+  register(context, 'codetta.refreshProjectMap', () => generateOverview(context, scanner, dashboard, projectMap, providerFor, false));
   register(context, 'codetta.openFile', openFile);
   register(context, 'codetta.configureCurrentFile', () => configureCurrentFile(filePolicy));
   register(context, 'codetta.clearCache', async () => {
@@ -129,7 +152,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const savedOverview = context.workspaceState.get<ProjectOverview>('codetta.projectOverview.v2');
   if (savedOverview) dashboard.setOverview(normalizeOverview(savedOverview));
   await updateEnabledContext();
-  await controller.refresh();
+  void controller.refresh();
+  if (readConfiguration().autoProjectOverview) {
+    void generateOverview(context, scanner, dashboard, projectMap, providerFor, true);
+  }
   void offerOnboarding(context, editorAIProvider, openAIProvider);
 }
 
@@ -149,29 +175,58 @@ async function generateOverview(
   context: vscode.ExtensionContext,
   scanner: ProjectScanner,
   dashboard: DashboardProvider,
+  projectMap: ProjectMapProvider,
   providerFor: (id: string) => ExplanationProvider,
+  automatic: boolean,
 ): Promise<void> {
+  const scanRun = ++projectScanGeneration;
+  projectMap.setLoading();
   let result: ProjectScanResult | undefined;
-  await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Codetta 正在建立本地项目地图…', cancellable: false }, async () => {
-    result = await scanner.scan();
-  });
-  if (!result) return;
+  try {
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Codetta 正在建立本地项目地图…', cancellable: false }, async () => {
+      result = await scanner.scan();
+    });
+  } catch (error) {
+    if (scanRun !== projectScanGeneration) return;
+    const message = `本地项目扫描失败：${safeMessage(error)}`;
+    projectMap.setError(message);
+    if (!automatic) void vscode.window.showWarningMessage(message);
+    return;
+  }
+  if (!result || scanRun !== projectScanGeneration) return;
   dashboard.setOverview(result.overview);
+  projectMap.setProject(result.files, result.overview);
   await context.workspaceState.update('codetta.projectOverview.v2', result.overview);
 
   const config = readConfiguration();
   if (config.provider === 'local' || !result.evidence.length) {
-    void vscode.window.showInformationMessage('本地项目速览已生成；没有上传代码。');
+    if (!automatic) void vscode.window.showInformationMessage('本地项目速览已生成；没有上传代码。');
     return;
   }
   const provider = providerFor(config.provider);
   if (!provider.enrichProject) return;
-  const choice = await vscode.window.showInformationMessage(
-    `本地地图已完成。是否使用 ${provider.label} 增强项目目的、核心流程和模块职责？只会发送筛选、脱敏后的高价值片段。`,
-    'AI 增强', '仅保留本地结果',
-  );
-  if (choice !== 'AI 增强') return;
-  const consented = context.workspaceState.get<Readonly<Record<string, boolean>>>(projectConsentKey, {});
+  let consented = context.workspaceState.get<Readonly<Record<string, boolean>>>(projectConsentKey, {});
+  if (automatic) {
+    if (!config.autoProjectAiEnhancement) return;
+    if (!consented[provider.id]) {
+      const prompted = context.workspaceState.get<Readonly<Record<string, boolean>>>(projectConsentPromptedKey, {});
+      if (prompted[provider.id]) return;
+      await context.workspaceState.update(projectConsentPromptedKey, { ...prompted, [provider.id]: true });
+      const choice = await vscode.window.showInformationMessage(
+        `Codetta 已在资源管理器生成本地项目导览。是否允许 ${provider.label} 自动增强文件职责和阅读顺序？只发送筛选、脱敏后的高价值片段。`,
+        '允许自动增强', '仅使用本地导览',
+      );
+      if (choice !== '允许自动增强') return;
+      consented = { ...consented, [provider.id]: true };
+      await context.workspaceState.update(projectConsentKey, consented);
+    }
+  } else {
+    const choice = await vscode.window.showInformationMessage(
+      `本地地图已完成。是否使用 ${provider.label} 增强项目目的、核心流程和每个高价值文件的职责？只会发送筛选、脱敏后的片段。`,
+      'AI 增强', '仅保留本地结果',
+    );
+    if (choice !== 'AI 增强') return;
+  }
   if (!consented[provider.id]) {
     const confirmation = await vscode.window.showWarningMessage(
       `本次项目分析将使用 ${provider.label}。Codetta 不发送敏感文件、Vendor、构建产物或完整仓库，但选中的源码片段会离开本机。`,
@@ -185,9 +240,10 @@ async function generateOverview(
     await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Codetta 正在使用 ${provider.label} 增强项目地图…`, cancellable: false }, async () => {
       enriched = await provider.enrichProject!({ targetLanguage: config.language, projectType: result!.overview.projectType, localOverview: result!.overview, evidence: result!.evidence });
     });
-    if (!enriched) return;
+    if (!enriched || scanRun !== projectScanGeneration) return;
     enriched = { ...enriched, providerLabel: provider.label };
     dashboard.setOverview(enriched);
+    projectMap.setProject(result.files, enriched);
     await context.workspaceState.update('codetta.projectOverview.v2', enriched);
   } catch (error) {
     const message = error instanceof ProviderError ? error.message : 'AI 项目分析失败。';
@@ -245,7 +301,7 @@ async function runOnboarding(context: vscode.ExtensionContext, editorAI: EditorA
   });
   if (!selected) return false;
   if (selected.value === 'byok') {
-    const configured = await configureByok(byok);
+    const configured = await configureByok(byok, context);
     if (!configured) return false;
   } else if (selected.value === 'editor-ai') {
     try {
@@ -258,11 +314,12 @@ async function runOnboarding(context: vscode.ExtensionContext, editorAI: EditorA
     await vscode.workspace.getConfiguration('codetta').update('provider', 'local', vscode.ConfigurationTarget.Global);
   }
   await context.globalState.update(onboardingCompleteKey, true);
+  void vscode.commands.executeCommand('codetta.refreshProjectMap');
   void vscode.window.showInformationMessage('Codetta 已就绪。打开代码即可看到理解层；悬停解释可调整深浅、频率或隐藏规则。');
   return true;
 }
 
-async function configureProvider(editorAI: EditorAIProvider, byok: OpenAICompatibleProvider): Promise<void> {
+async function configureProvider(context: vscode.ExtensionContext, editorAI: EditorAIProvider, byok: OpenAICompatibleProvider): Promise<void> {
   const current = readConfiguration().provider;
   const choices: Array<{ label: string; description: string; value: ProviderId | 'byok' | 'delete-key' }> = [];
   if (editorAI.isAvailable()) choices.push({ label: `${current === 'editor-ai' ? '$(check) ' : ''}Editor AI（推荐）`, description: '使用编辑器向扩展开放的模型能力，解释项目意图和数据流。', value: 'editor-ai' });
@@ -276,7 +333,8 @@ async function configureProvider(editorAI: EditorAIProvider, byok: OpenAICompati
     if (current === 'openai-compatible') await vscode.workspace.getConfiguration('codetta').update('provider', 'local', vscode.ConfigurationTarget.Global);
     void vscode.window.showInformationMessage('已安全删除 BYOK API Key，并在必要时切回本地模式。');
   } else if (selected.value === 'byok') {
-    await configureByok(byok);
+    const configured = await configureByok(byok, context);
+    if (configured) void vscode.commands.executeCommand('codetta.refreshProjectMap');
   } else if (selected.value === 'editor-ai') {
     try {
       await testConnection(editorAI, false);
@@ -291,15 +349,45 @@ async function configureProvider(editorAI: EditorAIProvider, byok: OpenAICompati
   }
 }
 
-async function configureByok(provider: OpenAICompatibleProvider): Promise<boolean> {
-  const preset = await vscode.window.showQuickPick(providerPresets.map((item) => ({ label: item.label, description: item.description, item })), { title: '选择 AI 服务商' });
+async function configureByok(provider: OpenAICompatibleProvider, context?: vscode.ExtensionContext): Promise<boolean> {
+  const preset = await vscode.window.showQuickPick(providerPresets.map((item) => ({ label: item.label, description: item.description, item })), {
+    title: 'Codetta API 设置 1/2 · 选择服务商',
+    placeHolder: '常用服务商会自动填写接口地址和推荐模型；只有“其他”需要高级参数。',
+  });
   if (!preset) return false;
   const existing = readConfiguration();
-  const baseUrl = preset.item.id === 'custom' ? await vscode.window.showInputBox({ title: 'Provider Base URL', value: existing.baseUrl, prompt: '远程地址必须使用 HTTPS；localhost 可使用 HTTP。', ignoreFocusOut: true }) : preset.item.baseUrl;
-  if (baseUrl === undefined) return false;
-  const model = preset.item.id === 'custom' ? await vscode.window.showInputBox({ title: 'Model ID', value: existing.model, prompt: '填写服务商给出的精确模型 ID。', ignoreFocusOut: true }) : preset.item.model;
-  if (model === undefined) return false;
-  const apiKey = await vscode.window.showInputBox({ title: `${preset.item.label} API Key`, password: true, prompt: 'Key 只保存到 VS Code Secret Storage。留空会保留已有 Key。', ignoreFocusOut: true });
+  let baseUrl = preset.item.baseUrl;
+  let model = preset.item.model;
+  if (preset.item.id === 'custom') {
+    const customBaseUrl = await vscode.window.showInputBox({
+      title: 'Codetta 高级 API 设置 2/4 · Base URL',
+      value: existing.baseUrl,
+      prompt: '请和服务商控制台显示的地域、计费方案保持一致；远程地址必须使用 HTTPS。',
+      ignoreFocusOut: true,
+      validateInput: (value) => validateProviderUrl(value),
+    });
+    if (customBaseUrl === undefined) return false;
+    const customModel = await vscode.window.showInputBox({
+      title: 'Codetta 高级 API 设置 3/4 · 模型 ID',
+      value: existing.model,
+      prompt: '填写服务商控制台中可调用的精确模型 ID。',
+      ignoreFocusOut: true,
+      validateInput: (value) => value.trim() ? undefined : '模型 ID 不能为空。',
+    });
+    if (customModel === undefined) return false;
+    baseUrl = customBaseUrl;
+    model = customModel;
+  }
+  const apiKey = await vscode.window.showInputBox({
+    title: preset.item.id === 'custom'
+      ? `Codetta 高级 API 设置 4/4 · ${preset.item.label} API Key`
+      : `Codetta API 设置 2/2 · ${preset.item.label} API Key`,
+    password: true,
+    prompt: preset.item.id === 'custom'
+      ? 'Key 只保存到 VS Code Secret Storage，不写入设置、项目文件或 Git。留空会保留已有 Key。'
+      : `将自动使用 ${model}。Key 只保存到 VS Code Secret Storage；留空会保留已有 Key。`,
+    ignoreFocusOut: true,
+  });
   if (apiKey === undefined) return false;
   if (apiKey.trim()) await provider.storeApiKey(apiKey);
   else if (!(await provider.hasApiKey())) {
@@ -312,10 +400,37 @@ async function configureByok(provider: OpenAICompatibleProvider): Promise<boolea
   try {
     await testConnection(provider, false);
     await config.update('provider', 'openai-compatible', vscode.ConfigurationTarget.Global);
+    if (context) await offerAutomaticProjectConsent(context, provider);
     void vscode.window.showInformationMessage('AI 连接成功。调用可能计入服务商账户的模型费用。');
     return true;
   } catch {
     return false;
+  }
+}
+
+function validateProviderUrl(value: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return '请输入完整地址，例如 https://api.example.com/v1。';
+  }
+  const local = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return '远程 API 必须使用 HTTPS。';
+  if (url.username || url.password || url.search || url.hash) return '地址中不能包含账号、密码、查询参数或 # 片段。';
+  return undefined;
+}
+
+async function offerAutomaticProjectConsent(context: vscode.ExtensionContext, provider: ExplanationProvider): Promise<void> {
+  const choice = await vscode.window.showInformationMessage(
+    `是否允许 Codetta 在打开项目后自动使用 ${provider.label} 增强“项目导览”？代码逐句讲解会按当前 AI 设置自动工作；项目导览只发送筛选、脱敏后的高价值片段。`,
+    '允许自动增强项目导览', '暂不允许',
+  );
+  const consented = context.workspaceState.get<Readonly<Record<string, boolean>>>(projectConsentKey, {});
+  const prompted = context.workspaceState.get<Readonly<Record<string, boolean>>>(projectConsentPromptedKey, {});
+  await context.workspaceState.update(projectConsentPromptedKey, { ...prompted, [provider.id]: true });
+  if (choice === '允许自动增强项目导览') {
+    await context.workspaceState.update(projectConsentKey, { ...consented, [provider.id]: true });
   }
 }
 
@@ -401,6 +516,8 @@ async function quickActions(): Promise<void> {
   const selected = await vscode.window.showQuickPick([
     { label: config.enabled ? '关闭 Codetta' : '开启 Codetta', command: 'codetta.toggle' },
     { label: config.autoExplainAll ? '默认全部自动讲解 · 已开启' : '默认全部自动讲解 · 已关闭', command: 'codetta.toggleAutoShow' },
+    { label: config.autoProjectOverview ? '自动项目导览 · 已开启' : '自动项目导览 · 已关闭', command: 'codetta.toggleAutoProjectOverview' },
+    { label: config.autoProjectAiEnhancement ? '项目导览 AI 增强 · 已开启' : '项目导览 AI 增强 · 已关闭', command: 'codetta.toggleAutoProjectAiEnhancement' },
     { label: `解释程度 · L${config.level}`, command: 'codetta.selectLevel' },
     { label: `解释语言 · ${config.language}`, command: 'codetta.selectLanguage' },
     { label: `AI · ${config.provider}`, command: 'codetta.configureProvider' },
@@ -469,6 +586,10 @@ function preferenceContext(document?: vscode.TextDocument): PreferenceContext {
 
 function register(context: vscode.ExtensionContext, command: string, callback: (...args: any[]) => unknown): void {
   context.subscriptions.push(vscode.commands.registerCommand(command, callback));
+}
+
+function safeMessage(error: unknown): string {
+  return error instanceof Error ? error.message.replace(/[A-Za-z0-9_-]{20,}/g, '<redacted>').slice(0, 240) : '未知错误';
 }
 
 async function updateEnabledContext(): Promise<void> {

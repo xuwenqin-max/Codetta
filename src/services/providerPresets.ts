@@ -24,9 +24,9 @@ export const providerPresets: readonly ProviderPreset[] = [
   {
     id: 'qwen',
     label: '通义千问 / Qwen',
-    description: '阿里云百炼中国区 · qwen-plus',
+    description: '阿里云百炼中国区 · qwen3.7-plus（可修改）',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    model: 'qwen-plus',
+    model: 'qwen3.7-plus',
   },
   {
     id: 'custom',

@@ -2,7 +2,7 @@
   "name": "codetta",
   "displayName": "Codetta",
   "description": "An adaptive, non-invasive code understanding layer for unfamiliar projects.",
-  "version": "1.1.3",
+  "version": "1.2.0",
   "publisher": "xuwenqin-max",
   "repository": {
     "type": "git",
@@ -74,6 +74,16 @@
       {
         "command": "codetta.toggleAutoShow",
         "title": "Toggle Default Auto Explain All",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.toggleAutoProjectOverview",
+        "title": "Toggle Automatic Project Guide",
+        "category": "Codetta"
+      },
+      {
+        "command": "codetta.toggleAutoProjectAiEnhancement",
+        "title": "Toggle Automatic Project Guide AI Enhancement",
         "category": "Codetta"
       },
       {
@@ -156,6 +166,12 @@
         "title": "Generate Project Overview",
         "category": "Codetta",
         "icon": "$(map)"
+      },
+      {
+        "command": "codetta.refreshProjectMap",
+        "title": "Refresh Project Guide",
+        "category": "Codetta",
+        "icon": "$(refresh)"
       },
       {
         "command": "codetta.openPreferences",
@@ -270,6 +286,11 @@
           "command": "codetta.generateOverview",
           "when": "view == codetta.dashboard",
           "group": "navigation@2"
+        },
+        {
+          "command": "codetta.refreshProjectMap",
+          "when": "view == codetta.projectMap",
+          "group": "navigation@1"
         }
       ]
     },
@@ -288,6 +309,14 @@
           "id": "codetta.dashboard",
           "name": "Code Understanding",
           "type": "webview"
+        }
+      ],
+      "explorer": [
+        {
+          "id": "codetta.projectMap",
+          "name": "Codetta 项目导览",
+          "when": "workspaceFolderCount > 0",
+          "visibility": "visible"
         }
       ]
     },
@@ -323,6 +352,16 @@
           "type": "boolean",
           "default": true,
           "description": "默认全部自动讲解：自动解释所有可安全读取的代码文本类型。关闭后，仅自动解释用户按当前文件或扩展名明确开启的文件。敏感文件、二进制和构建产物始终排除。"
+        },
+        "codetta.autoProjectOverview": {
+          "type": "boolean",
+          "default": true,
+          "description": "打开项目后自动在资源管理器生成 Codetta 项目导览。"
+        },
+        "codetta.autoProjectAiEnhancement": {
+          "type": "boolean",
+          "default": true,
+          "description": "在当前项目已授权后，自动使用所选 AI 增强项目导览中的文件职责、核心流程和阅读顺序。未授权时始终只做本地扫描。"
         },
         "codetta.level": {
           "type": "integer",

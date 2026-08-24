@@ -156,6 +156,15 @@ export interface ProjectOverview {
   readonly generatedAt: number;
   readonly source: 'local' | 'ai';
   readonly providerLabel?: string;
+  readonly fileSummaries?: readonly ProjectFileSummary[];
+}
+
+export interface ProjectFileSummary {
+  readonly relativePath: string;
+  /** One short line suitable for the Explorer tree. */
+  readonly summary: string;
+  /** Evidence-backed detail shown on hover. */
+  readonly detail: string;
 }
 
 export interface ProjectLink {

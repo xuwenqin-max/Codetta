@@ -127,6 +127,15 @@ export function createInstantCandidate(code: string, line: number): ExplanationC
   });
 }
 
+/** Every non-empty code line covered by the exhaustive L5 teaching mode. */
+export function isL5ExplainableLine(code: string, languageId: string): boolean {
+  const trimmed = code.trim();
+  if (!trimmed) return false;
+  if (/^(?:\/\/|\/\*|\*|#(?!include|define|if|elif|else|endif|pragma)|<!--)/.test(trimmed)) return false;
+  if (languageId === 'python' && /^(?:'''|""")/.test(trimmed)) return false;
+  return true;
+}
+
 function detectHighValuePattern(
   code: string,
   next: string,

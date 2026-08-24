@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0
+
+- Automatic explanations now start independently at extension activation and every active-file change; opening the Codetta Activity Bar view is never a trigger requirement.
+- Prevented CodeLens layout changes from recursively restarting in-flight AI requests.
+- Added a single spinner-only loading state and atomic final-result display.
+- L5 now covers every non-empty code line in the analyzed window and fills any missing AI locations with deterministic local coverage.
+- Added an automatically generated Codetta project guide to VS Code's native Explorer area, with one-line file/folder roles, hover details, direct file opening and AI enhancement after consent.
+- Expanded BYOK setup into a validated four-step wizard with editable provider URL/model values, Secret Storage, connection testing and optional automatic project-map consent.
+- Updated the bundled user manual for installation, automatic behavior, project navigation, API setup and troubleshooting.
+
 ## 1.1.3
 
 - Added the default-on **默认全部自动讲解** master switch.

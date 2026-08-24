@@ -1,6 +1,6 @@
 # Codetta
 
-> Codetta 1.1.1 automatically shows explanations when any supported code file becomes active. Opening the Codetta sidebar is only needed for settings and project overview. Disable **Automatic explanations** from Quick Actions or Settings if you prefer on-demand use.
+> Codetta 1.2.0 automatically explains every safely readable code file and builds a project guide in the native Explorer area. Opening the Codetta Activity Bar view is only needed for advanced settings. Disable the corresponding automatic options if you prefer on-demand use.
 
 Codetta 是面向 VS Code、Cursor 及兼容编辑器的“沉浸式代码理解层”。它保留原始代码，在值得解释的位置增加简洁的人类语言说明，帮助第一次接触陌生项目的人更快看懂控制流、数据流、框架行为、风险与工程结构。
 
@@ -9,11 +9,14 @@ Codetta never inserts comments into source files. The original code remains the 
 ## 主要能力
 
 - 在代码上方显示安静、可折叠的解释，不遮挡也不改写原文。
+- 生成期间只显示旋转的 Loading 提示；最终讲解完成后一次性稳定显示。
+- L5 对当前分析窗口中的每一行非空代码生成独立讲解。
 - L1–L5 五档密度，以及“讲深一点 / 讲简单一点”的单条调节。
 - 对某一类解释执行“多讲、少讲、始终讲、不再讲”，偏好会在重启后保留。
 - 支持隐藏单条解释、撤销最近偏好、按范围重置，以及随时清空缓存。
 - 当前行或选区即时解释；当前行快捷键为 `Ctrl+Alt+E`（macOS 为 `Cmd+Alt+E`）。
 - 本地生成项目地图：项目类型、入口文件、核心流程、模块、构建/运行命令、关键参数、推荐阅读顺序、不确定项和可跳转证据。
+- 打开工程后，在 VS Code 原生资源管理器区域自动显示文件/文件夹的一行职责与悬停详情。
 - 默认优先使用编辑器已有 AI 生成项目意图、函数职责和数据流解释；也可配置自己的 OpenAI、DeepSeek、Qwen 或切回完全离线的本地结构模式。
 - 解释语言支持简体中文、English、繁體中文、日本語、한국어、Español、Français、Deutsch，以及跟随编辑器。
 - 深色、浅色、自动外观，以及 Rose、Lilac、Azure、Neutral 四组强调色。
@@ -24,7 +27,7 @@ Codetta never inserts comments into source files. The original code remains the 
 
 > Windows 用户不要在文件资源管理器里双击 `.vsix`。双击通常会打开 Visual Studio 的 VSIX Installer，而 Codetta 是 VS Code / Cursor 扩展。请在编辑器内安装，或使用下方命令行方法。
 
-1. 下载 `codetta-1.1.3.vsix`。
+1. 下载 `codetta-1.2.0.vsix`。
 2. 在编辑器的扩展页面打开 `…` 菜单。
 3. 选择 **Install from VSIX… / 从 VSIX 安装…**。
 4. 安装完成后重新加载编辑器。
@@ -32,7 +35,7 @@ Codetta never inserts comments into source files. The original code remains the 
 也可以在 PowerShell 中运行：
 
 ```powershell
-code --install-extension ".\codetta-1.1.3.vsix" --force
+code --install-extension ".\codetta-1.2.0.vsix" --force
 ```
 
 完整的安装部署、首次配置、功能使用、升级卸载和故障排查统一见 [用户使用手册](用户使用手册.md)。安装后也可以在命令面板运行 **Codetta: Open User Guide**。
@@ -46,8 +49,8 @@ code --install-extension ".\codetta-1.1.3.vsix" --force
 - 将鼠标停在解释附近，可查看依据、置信度和个性化动作。
 - 单击解释可在简洁与更深入的表达之间切换。
 - 在代码编辑区右键，也能使用讲深、讲浅、多讲这类、少讲这类等显式命令；右键不是唯一入口。
-- 点击活动栏中的 Codetta 图标，可打开项目地图、阅读偏好、文件策略、AI 配置和维护操作。
-- 打开一个工程文件夹后运行 **Codetta: Generate Project Overview**，即可生成本地项目地图；点击其中的文件证据会跳到对应位置。
+- 在资源管理器中展开 **Codetta 项目导览**，可直接阅读文件职责、悬停详情并点击打开文件。
+- 点击活动栏中的 Codetta 图标，可打开阅读偏好、文件策略、AI 配置和维护操作。
 
 ## 解释引擎
 
@@ -76,7 +79,7 @@ code --install-extension ".\codetta-1.1.3.vsix" --force
 
 ## 支持范围
 
-Codetta 1.1 的本地结构层重点支持 Python、C/C++、JavaScript/TypeScript/JSX/TSX 和 Java；Notebook、UTF-8、UTF-16 与 GB18030 项目文本可用于本地项目地图。AI 语义层仍会把输出严格锚定在真实代码行，并拒绝不存在的行、类别、文件或无证据命令。
+Codetta 1.2 的本地结构层重点支持 Python、C/C++、JavaScript/TypeScript/JSX/TSX 和 Java；默认自动模式也会尝试所有可安全读取的代码文本类型。Notebook、UTF-8、UTF-16 与 GB18030 项目文本可用于本地项目地图。AI 语义层仍会把输出严格锚定在真实代码行，并拒绝不存在的行、类别、文件或无证据命令。
 
 AI 生成内容仍可能不完整或出错。Codetta 会保留证据、不把推断冒充事实，并拒绝 AI 返回的不存在文件或无证据命令，但重要工程决策仍应回到代码、测试和官方文档确认。
 

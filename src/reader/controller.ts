@@ -6,7 +6,7 @@ import type {
   KnowledgeCategory,
   ProjectOverview,
 } from '../core/types';
-import { analyzeText, createInstantCandidate } from './analyzer';
+import { analyzeText, createInstantCandidate, isL5ExplainableLine } from './analyzer';
 import { ExplanationRenderer } from './renderer';
 import { ExplanationCache } from '../services/cache';
 import { readConfiguration, workspaceIdentity } from '../services/configuration';
@@ -30,6 +30,8 @@ export class ReaderController implements vscode.Disposable {
   private readonly stateEmitter = new vscode.EventEmitter<ReaderState>();
   private refreshTimer: NodeJS.Timeout | undefined;
   private currentAbort: AbortController | undefined;
+  private readonly coveredByDocument = new Map<string, { readonly start: number; readonly end: number; readonly version: number }>();
+  private readonly pendingByDocument = new Map<string, { readonly start: number; readonly end: number; readonly version: number }>();
   private generation = 0;
   private state: ReaderState = 'idle';
 
@@ -49,10 +51,14 @@ export class ReaderController implements vscode.Disposable {
       vscode.window.onDidChangeTextEditorVisibleRanges(() => this.scheduleRefresh(450)),
       vscode.workspace.onDidChangeTextDocument((event) => this.onDocumentChanged(event)),
       vscode.workspace.onDidChangeConfiguration((event) => {
-        if (event.affectsConfiguration('codetta')) void this.refresh({ forceProvider: true });
+        if (event.affectsConfiguration('codetta')) {
+          this.coveredByDocument.clear();
+          this.pendingByDocument.clear();
+          void this.refresh({ forceProvider: true });
+        }
       }),
-      this.preferences.onDidChange(() => void this.refresh({ forceProvider: true })),
-      this.filePolicy.onDidChange(() => void this.refresh({ forceProvider: true })),
+      this.preferences.onDidChange(() => { this.coveredByDocument.clear(); this.pendingByDocument.clear(); void this.refresh({ forceProvider: true }); }),
+      this.filePolicy.onDidChange(() => { this.coveredByDocument.clear(); this.pendingByDocument.clear(); void this.refresh({ forceProvider: true }); }),
       this.stateEmitter,
     );
   }
@@ -71,11 +77,17 @@ export class ReaderController implements vscode.Disposable {
     const editor = vscode.window.activeTextEditor;
     const config = readConfiguration();
     if (!editor || !config.enabled) {
+      this.currentAbort?.abort();
+      this.pendingByDocument.clear();
+      this.renderer.clearLoading();
       this.renderer.clear(editor);
       this.setState(config.enabled ? 'idle' : 'disabled');
       return;
     }
     if (!this.filePolicy.canExplain(editor.document.uri.fsPath, editor.document.languageId, config, Boolean(options.manual))) {
+      this.currentAbort?.abort();
+      this.pendingByDocument.clear();
+      this.renderer.clearLoading();
       this.renderer.clear(editor);
       this.setState('unavailable');
       return;
@@ -83,15 +95,29 @@ export class ReaderController implements vscode.Disposable {
 
     const document = editor.document;
     const requestedVersion = document.version;
+    const visibleRange = options.lineRange ?? visibleDocumentRange(editor);
+    const documentKey = document.uri.toString();
+    const covered = this.coveredByDocument.get(documentKey);
+    const pending = this.pendingByDocument.get(documentKey);
+    if (!options.manual && !options.forceProvider && covered?.version === requestedVersion
+      && visibleRange.start.line >= covered.start && visibleRange.end.line <= covered.end) return;
+    if (!options.manual && !options.forceProvider && pending?.version === requestedVersion
+      && visibleRange.start.line >= pending.start && visibleRange.end.line <= pending.end) return;
     const run = ++this.generation;
     this.currentAbort?.abort();
+    this.pendingByDocument.clear();
+    this.renderer.clearLoading();
     const abort = new AbortController();
     this.currentAbort = abort;
     this.setState('analyzing');
 
-    const range = options.lineRange ?? visibleDocumentRange(editor);
-    const startLine = Math.max(0, range.start.line - 12);
-    const endLine = Math.min(document.lineCount - 1, range.end.line + 12, startLine + 219);
+    const margin = config.level === 5 ? 4 : 12;
+    const startLine = Math.max(0, visibleRange.start.line - margin);
+    const endLine = config.level === 5
+      ? Math.min(document.lineCount - 1, visibleRange.end.line + margin)
+      : Math.min(document.lineCount - 1, visibleRange.end.line + margin, startLine + 219);
+    this.pendingByDocument.set(documentKey, { start: startLine, end: endLine, version: requestedVersion });
+    this.renderer.setLoading(editor, startLine, this.renderer.getItems(document.uri).length === 0);
     const contextRange = new vscode.Range(startLine, 0, endLine, document.lineAt(endLine).text.length);
     const context = document.getText(contextRange);
     const preferenceContext = this.preferenceContext(document);
@@ -110,6 +136,10 @@ export class ReaderController implements vscode.Disposable {
       hiddenIds: hidden,
     }, startLine)];
 
+    if (config.level === 5) {
+      candidates = addL5StatementCandidates(document, candidates, startLine, endLine, hidden);
+    }
+
     if (forcedLines) {
       candidates = addInstantFallbacks(document, candidates, forcedLines, hidden);
     }
@@ -122,6 +152,8 @@ export class ReaderController implements vscode.Disposable {
     }
     if (candidates.length === 0 && provider.id === 'local') {
       this.renderer.set(editor, replaceExplanationRange(this.renderer.getItems(document.uri), [], startLine, endLine));
+      this.pendingByDocument.delete(documentKey);
+      this.coveredByDocument.set(documentKey, { start: startLine, end: endLine, version: requestedVersion });
       this.setState('ready');
       return;
     }
@@ -136,7 +168,7 @@ export class ReaderController implements vscode.Disposable {
       context,
       candidates,
       mode: options.lineRange ? 'selection' as const : 'reader' as const,
-      maxExplanations: semanticExplanationLimit(config.level, config.density, Boolean(options.lineRange)),
+      maxExplanations: semanticExplanationLimit(config.level, config.density, Boolean(options.lineRange), candidates.length),
       categoryAdjustments,
       alwaysCategories: [...alwaysCategories],
       suppressedCategories: [...suppressedCategories],
@@ -153,6 +185,10 @@ export class ReaderController implements vscode.Disposable {
             throw new ProviderError('AI 没有返回适合当前代码窗口的高价值解释。');
           }
           if (provider.id !== 'local') {
+            if (config.level === 5) {
+              const localCoverage = await new LocalExplanationProvider().explain(request, abort.signal);
+              explanations = completeL5Coverage(explanations, localCoverage);
+            }
             const protectedWarnings = candidates.filter((candidate) => candidate.warning);
             if (protectedWarnings.length) {
               const warningExplanations = await new LocalExplanationProvider().explain(
@@ -180,9 +216,13 @@ export class ReaderController implements vscode.Disposable {
         ? mergeExplanations(this.renderer.getItems(document.uri), visibleExplanations)
         : replaceExplanationRange(this.renderer.getItems(document.uri), visibleExplanations, startLine, endLine);
       this.renderer.set(editor, merged);
+      this.pendingByDocument.delete(documentKey);
+      this.coveredByDocument.set(documentKey, { start: startLine, end: endLine, version: requestedVersion });
       this.setState('ready');
     } catch (error) {
       if (abort.signal.aborted || run !== this.generation) return;
+      this.pendingByDocument.delete(documentKey);
+      this.renderer.clearLoading(editor);
       this.setState(this.renderer.getItems(document.uri).length ? 'ready' : 'unavailable');
       const message = error instanceof ProviderError ? error.message : `解释生成失败：${safeMessage(error)}`;
       this.output.appendLine(`[${new Date().toISOString()}] ${message}`);
@@ -284,6 +324,8 @@ export class ReaderController implements vscode.Disposable {
   private onDocumentChanged(event: vscode.TextDocumentChangeEvent): void {
     const editor = vscode.window.activeTextEditor;
     if (!editor || event.document !== editor.document) return;
+    this.coveredByDocument.delete(event.document.uri.toString());
+    this.pendingByDocument.delete(event.document.uri.toString());
     this.renderer.applyDocumentChanges(editor, event.contentChanges);
     this.scheduleRefresh(650);
   }
@@ -300,10 +342,30 @@ export class ReaderController implements vscode.Disposable {
   }
 }
 
-function semanticExplanationLimit(level: number, density: number, manual: boolean): number {
+function semanticExplanationLimit(level: number, density: number, manual: boolean, candidateCount: number): number {
+  if (level === 5) return Math.max(1, Math.min(160, candidateCount));
   const baseline = [3, 4, 6, 8, 10][Math.max(0, Math.min(4, level - 1))] ?? 8;
   const adjusted = Math.round(baseline * Math.max(0.6, Math.min(1.4, density)));
   return Math.max(manual ? 1 : 2, Math.min(manual ? 12 : 14, adjusted));
+}
+
+function addL5StatementCandidates(
+  document: vscode.TextDocument,
+  existing: readonly ExplanationCandidate[],
+  startLine: number,
+  endLine: number,
+  hidden?: ReadonlySet<string>,
+): ExplanationCandidate[] {
+  const result = [...existing];
+  const occupied = new Set(existing.map((candidate) => candidate.line));
+  for (let line = startLine; line <= endLine; line += 1) {
+    if (occupied.has(line)) continue;
+    const code = document.lineAt(line).text;
+    if (!isL5ExplainableLine(code, document.languageId)) continue;
+    const candidate = createInstantCandidate(code, line);
+    if (!hidden?.has(candidate.id)) result.push(candidate);
+  }
+  return result.sort((left, right) => left.line - right.line || right.importance - left.importance);
 }
 
 function mergeProtectedExplanations(
@@ -314,6 +376,17 @@ function mergeProtectedExplanations(
   return [
     ...semantic.filter((item) => !protectedLines.has(item.line)),
     ...protectedItems,
+  ].sort((left, right) => left.line - right.line || left.id.localeCompare(right.id));
+}
+
+function completeL5Coverage(
+  semantic: readonly Explanation[],
+  localCoverage: readonly Explanation[],
+): readonly Explanation[] {
+  const semanticLines = new Set(semantic.map((item) => item.line));
+  return [
+    ...semantic,
+    ...localCoverage.filter((item) => !semanticLines.has(item.line)),
   ].sort((left, right) => left.line - right.line || left.id.localeCompare(right.id));
 }
 

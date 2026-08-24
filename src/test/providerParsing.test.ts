@@ -35,11 +35,16 @@ test('AI project parsing rejects hallucinated files and unsupported commands', (
       { label: 'test', command: 'npm test', evidence: { relativePath: 'package.json', reason: 'script' } },
       { label: 'destroy', command: 'rm -rf /', evidence: { relativePath: 'package.json', reason: 'invented' } },
     ],
+    fileSummaries: [
+      { relativePath: 'src/main.ts', summary: 'Starts the verified flow', detail: 'Defines the supplied main function.' },
+      { relativePath: 'src/invented.ts', summary: 'Invented', detail: 'Must be rejected.' },
+    ],
     keyParameters: [], uncertainties: ['AI uncertainty'],
   }), request);
   assert.deepEqual(result.coreFlow.map((item) => item.relativePath), ['src/main.ts']);
   assert.deepEqual(result.modules.map((item) => item.name), ['main']);
   assert.deepEqual(result.commands.map((item) => item.command), ['npm test']);
+  assert.deepEqual(result.fileSummaries?.map((item) => item.relativePath), ['src/main.ts']);
   assert.ok(result.uncertainties.includes('Local uncertainty'));
 });
 

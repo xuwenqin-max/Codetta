@@ -7,7 +7,7 @@ interface Manifest {
   readonly icon?: string;
   readonly contributes?: {
     readonly commands?: Array<{ readonly command?: string; readonly title?: string; readonly category?: string }>;
-    readonly views?: Record<string, Array<{ readonly id?: string; readonly type?: string }>>;
+    readonly views?: Record<string, Array<{ readonly id?: string; readonly name?: string; readonly type?: string; readonly visibility?: string }>>;
     readonly configuration?: { readonly properties?: Record<string, { readonly enum?: readonly string[]; readonly default?: unknown }> };
   };
 }
@@ -16,14 +16,17 @@ test('release manifest exposes one dashboard and all provider modes without dupl
   const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as Manifest;
   const contributions = manifest.contributes?.commands ?? [];
   const commands = contributions.map((item) => item.command).filter(Boolean);
-  assert.equal(manifest.version, '1.1.3');
+  assert.equal(manifest.version, '1.2.0');
   assert.equal(new Set(commands).size, commands.length);
   assert.ok(contributions.every((item) => item.category === 'Codetta'));
   assert.ok(contributions.every((item) => !item.title?.startsWith('Codetta:')));
   assert.deepEqual(manifest.contributes?.views?.codetta, [{ id: 'codetta.dashboard', name: 'Code Understanding', type: 'webview' }]);
+  assert.deepEqual(manifest.contributes?.views?.explorer, [{ id: 'codetta.projectMap', name: 'Codetta 项目导览', when: 'workspaceFolderCount > 0', visibility: 'visible' }]);
   assert.deepEqual(manifest.contributes?.configuration?.properties?.['codetta.provider']?.enum, ['local', 'editor-ai', 'openai-compatible']);
   assert.equal(manifest.contributes?.configuration?.properties?.['codetta.provider']?.default, 'editor-ai');
   assert.equal(manifest.contributes?.configuration?.properties?.['codetta.autoExplainAll']?.default, true);
+  assert.equal(manifest.contributes?.configuration?.properties?.['codetta.autoProjectOverview']?.default, true);
+  assert.equal(manifest.contributes?.configuration?.properties?.['codetta.autoProjectAiEnhancement']?.default, true);
   assert.ok(manifest.icon && existsSync(manifest.icon));
   assert.ok(existsSync('用户使用手册.md'));
   assert.equal(existsSync('INSTALLATION.md'), false);
@@ -38,9 +41,11 @@ test('automatic explanations activate independently of the Codetta sidebar', () 
   assert.ok(manifest.activationEvents?.includes('onLanguage:typescript'));
   assert.ok(manifest.activationEvents?.includes('onLanguage:python'));
   assert.ok(!manifest.activationEvents?.includes('onView:codetta.dashboard'));
-  assert.match(extension, /await controller\.refresh\(\);\s*void offerOnboarding/);
+  assert.match(extension, /void controller\.refresh\(\);/);
+  assert.match(extension, /generateOverview\(context, scanner, dashboard, projectMap, providerFor, true\)/);
   assert.match(controller, /onDidChangeActiveTextEditor\(\(\) => void this\.refresh\(\)\)/);
   assert.match(controller, /filePolicy\.canExplain[\s\S]{0,160}Boolean\(options\.manual\)/);
+  assert.match(controller, /pendingByDocument[\s\S]{0,900}renderer\.setLoading/);
 });
 
 test('dashboard uses a nonce-based content security policy', () => {
@@ -74,7 +79,7 @@ test('extension source contains no API that writes into an opened workspace', ()
 test('onboarding is AI-first without blocking extension activation or pre-consent upload', () => {
   const source = readFileSync('src/extension.ts', 'utf8');
   assert.match(source, /使用编辑器已有 AI（推荐）/);
-  assert.match(source, /await controller\.refresh\(\);\s*void offerOnboarding/);
+  assert.match(source, /void controller\.refresh\(\);[\s\S]{0,300}void offerOnboarding/);
   assert.match(source, /if \(id !== 'local' && !aiSelectionIsExplicit\) return localProvider/);
   assert.match(source, /!hasExplicitProviderSetting\(\)[\s\S]{0,500}update\('provider', 'local'/);
 });

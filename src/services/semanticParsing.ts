@@ -48,7 +48,7 @@ export function parseSemanticExplanationResponse(
     const current = candidatesByLine.get(candidate.line);
     if (!current || candidate.warning) candidatesByLine.set(candidate.line, candidate);
   }
-  const maxExplanations = Math.max(1, Math.min(20, request.maxExplanations ?? 8));
+  const maxExplanations = Math.max(1, Math.min(160, request.maxExplanations ?? 8));
   const result: Explanation[] = [];
   const usedLines = new Set<number>();
   const usedIds = new Set<string>();

@@ -22,6 +22,7 @@ export class ExplanationRenderer implements vscode.Disposable, vscode.CodeLensPr
   });
   private readonly compactType: vscode.TextEditorDecorationType;
   private readonly explanations = new Map<string, readonly Explanation[]>();
+  private readonly loadingLines = new Map<string, number>();
   private readonly depths = new Map<string, -1 | 0 | 1>();
   private readonly codeLensEmitter = new vscode.EventEmitter<void>();
   readonly onDidChangeCodeLenses = this.codeLensEmitter.event;
@@ -43,14 +44,34 @@ export class ExplanationRenderer implements vscode.Disposable, vscode.CodeLensPr
 
   set(editor: vscode.TextEditor, items: readonly Explanation[]): void {
     const key = editor.document.uri.toString();
+    this.loadingLines.delete(key);
     this.explanations.set(key, items);
     this.apply(editor, items);
     this.codeLensEmitter.fire();
   }
 
+  setLoading(editor: vscode.TextEditor, line: number, replaceExisting: boolean): void {
+    const key = editor.document.uri.toString();
+    this.loadingLines.set(key, Math.max(0, Math.min(editor.document.lineCount - 1, line)));
+    if (replaceExisting) {
+      this.explanations.set(key, []);
+      this.apply(editor, []);
+    }
+    this.codeLensEmitter.fire();
+  }
+
+  clearLoading(editor?: vscode.TextEditor): void {
+    const changed = editor
+      ? this.loadingLines.delete(editor.document.uri.toString())
+      : this.loadingLines.size > 0;
+    if (!editor) this.loadingLines.clear();
+    if (changed) this.codeLensEmitter.fire();
+  }
+
   clear(editor?: vscode.TextEditor): void {
     if (editor) {
       this.explanations.delete(editor.document.uri.toString());
+      this.loadingLines.delete(editor.document.uri.toString());
       editor.setDecorations(this.normalType, []);
       editor.setDecorations(this.warningType, []);
       editor.setDecorations(this.compactType, []);
@@ -58,6 +79,7 @@ export class ExplanationRenderer implements vscode.Disposable, vscode.CodeLensPr
       return;
     }
     this.explanations.clear();
+    this.loadingLines.clear();
     for (const visible of vscode.window.visibleTextEditors) {
       visible.setDecorations(this.normalType, []);
       visible.setDecorations(this.warningType, []);
@@ -107,7 +129,7 @@ export class ExplanationRenderer implements vscode.Disposable, vscode.CodeLensPr
   provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
     if (presentationMode() !== 'stacked') return [];
     const items = this.explanations.get(document.uri.toString()) ?? [];
-    return items.map((item) => {
+    const lenses = items.map((item) => {
       const text = this.codeLensText(item);
       const command = this.effectiveDepth(item.id) >= 3 ? 'codetta.simpler' : 'codetta.deeper';
       const title = `${item.warning ? '⚠' : '⟡'} ${truncate(text.replace(/\s+/g, ' '), 190)}`;
@@ -118,6 +140,15 @@ export class ExplanationRenderer implements vscode.Disposable, vscode.CodeLensPr
         tooltip: `${item.detail}\n\n点击${command === 'codetta.deeper' ? '讲深一点' : '恢复简洁解释'}`,
       });
     });
+    const loadingLine = this.loadingLines.get(document.uri.toString());
+    if (loadingLine !== undefined) {
+      lenses.unshift(new vscode.CodeLens(new vscode.Range(loadingLine, 0, loadingLine, 0), {
+        title: '$(loading~spin) Codetta 正在生成稳定讲解…',
+        command: '',
+        tooltip: '讲解完成后会一次性显示，不会用临时内容反复替换。',
+      }));
+    }
+    return lenses;
   }
 
   private apply(editor: vscode.TextEditor, items: readonly Explanation[]): void {
@@ -175,7 +206,9 @@ export class ExplanationRenderer implements vscode.Disposable, vscode.CodeLensPr
   }
 
   private effectiveDepth(id: string): number {
-    const configured = vscode.workspace.getConfiguration('codetta').get<number>('depth', 2);
+    const config = vscode.workspace.getConfiguration('codetta');
+    const configuredDepth = config.get<number>('depth', 2);
+    const configured = config.get<number>('level', 4) === 5 ? Math.max(3, configuredDepth) : configuredDepth;
     return Math.max(1, Math.min(3, configured + (this.depths.get(id) ?? 0)));
   }
 
