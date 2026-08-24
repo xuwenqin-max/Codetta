@@ -16,7 +16,7 @@ test('release manifest exposes one dashboard and all provider modes without dupl
   const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as Manifest;
   const contributions = manifest.contributes?.commands ?? [];
   const commands = contributions.map((item) => item.command).filter(Boolean);
-  assert.equal(manifest.version, '1.2.1');
+  assert.equal(manifest.version, '1.2.2');
   assert.equal(new Set(commands).size, commands.length);
   assert.ok(contributions.every((item) => item.category === 'Codetta'));
   assert.ok(contributions.every((item) => !item.title?.startsWith('Codetta:')));

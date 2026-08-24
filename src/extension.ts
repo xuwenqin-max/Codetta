@@ -458,7 +458,14 @@ async function configureAnthropic(provider: AnthropicCompatibleProvider, context
     void vscode.window.showInformationMessage(`Claude 连接成功，当前模型：${model.trim()}。`);
     return true;
   } catch {
-    return false;
+    const choice = await vscode.window.showWarningMessage(
+      '连接测试失败，但地址、模型和 Key 已安全保存。可以仍切换到该 Provider，等服务或网络恢复后直接重试。Codetta 不会关闭 TLS 证书校验。',
+      '仍保存并切换', '保持当前 Provider',
+    );
+    if (choice !== '仍保存并切换') return false;
+    await config.update('provider', 'anthropic-compatible', vscode.ConfigurationTarget.Global);
+    void vscode.window.showInformationMessage(`已保存 Claude 配置并切换 Provider；当前模型：${model.trim()}。连接恢复后运行“Codetta: Test AI Connection”。`);
+    return true;
   }
 }
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2
+
+- Claude / Anthropic configuration now preserves the endpoint, model and encrypted Key when a third-party relay is temporarily unavailable.
+- After a failed connection test, users may explicitly switch to the saved provider and retry later without disabling TLS certificate verification or re-entering credentials.
+
 ## 1.2.1
 
 - Added a dedicated Claude / Anthropic-compatible provider using the Anthropic Messages API instead of incorrectly routing Claude Code relay credentials through OpenAI-compatible endpoints.

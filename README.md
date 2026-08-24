@@ -1,6 +1,6 @@
 # Codetta
 
-> Codetta 1.2.1 automatically explains every safely readable code file and builds a project guide in the native Explorer area. Opening the Codetta Activity Bar view is only needed for advanced settings. Disable the corresponding automatic options if you prefer on-demand use.
+> Codetta 1.2.2 automatically explains every safely readable code file and builds a project guide in the native Explorer area. Opening the Codetta Activity Bar view is only needed for advanced settings. Disable the corresponding automatic options if you prefer on-demand use.
 
 Codetta 是面向 VS Code、Cursor 及兼容编辑器的“沉浸式代码理解层”。它保留原始代码，在值得解释的位置增加简洁的人类语言说明，帮助第一次接触陌生项目的人更快看懂控制流、数据流、框架行为、风险与工程结构。
 
@@ -27,7 +27,7 @@ Codetta never inserts comments into source files. The original code remains the 
 
 > Windows 用户不要在文件资源管理器里双击 `.vsix`。双击通常会打开 Visual Studio 的 VSIX Installer，而 Codetta 是 VS Code / Cursor 扩展。请在编辑器内安装，或使用下方命令行方法。
 
-1. 下载 `codetta-1.2.1.vsix`。
+1. 下载 `codetta-1.2.2.vsix`。
 2. 在编辑器的扩展页面打开 `…` 菜单。
 3. 选择 **Install from VSIX… / 从 VSIX 安装…**。
 4. 安装完成后重新加载编辑器。
@@ -35,7 +35,7 @@ Codetta never inserts comments into source files. The original code remains the 
 也可以在 PowerShell 中运行：
 
 ```powershell
-code --install-extension ".\codetta-1.2.1.vsix" --force
+code --install-extension ".\codetta-1.2.2.vsix" --force
 ```
 
 完整的安装部署、首次配置、功能使用、升级卸载和故障排查统一见 [用户使用手册](用户使用手册.md)。安装后也可以在命令面板运行 **Codetta: Open User Guide**。
