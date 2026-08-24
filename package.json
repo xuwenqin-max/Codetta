@@ -2,7 +2,7 @@
   "name": "codetta",
   "displayName": "Codetta",
   "description": "An adaptive, non-invasive code understanding layer for unfamiliar projects.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "publisher": "xuwenqin-max",
   "repository": {
     "type": "git",
@@ -401,11 +401,12 @@
         },
         "codetta.provider": {
           "type": "string",
-          "enum": ["local", "editor-ai", "openai-compatible"],
+          "enum": ["local", "editor-ai", "openai-compatible", "anthropic-compatible"],
           "enumDescriptions": [
             "Private local structural explanations.",
             "Use a language model made available to extensions by the current editor.",
-            "Your own OpenAI-compatible endpoint and API key."
+            "Your own OpenAI-compatible endpoint and API key.",
+            "Anthropic Messages API or a compatible Claude Code relay."
           ],
           "default": "editor-ai",
           "description": "Semantic explanation provider. Editor AI is the default when available; local analysis remains the private fallback. API keys are stored separately in VS Code Secret Storage."
@@ -419,6 +420,16 @@
           "type": "string",
           "default": "gpt-4.1-mini",
           "description": "Model ID for the OpenAI-compatible provider."
+        },
+        "codetta.anthropicBaseUrl": {
+          "type": "string",
+          "default": "https://api.anthropic.com",
+          "description": "Base URL for the Anthropic Messages API or a compatible Claude Code relay. Codetta appends /v1/messages when needed."
+        },
+        "codetta.anthropicModel": {
+          "type": "string",
+          "default": "claude-sonnet-4-6",
+          "description": "Model ID for the Anthropic-compatible provider."
         },
         "codetta.providerTimeoutMs": {
           "type": "integer",

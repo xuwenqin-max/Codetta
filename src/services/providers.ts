@@ -10,7 +10,8 @@ import { redactPotentialSecrets } from './privacy';
 import { parseProjectOverviewResponse, ProviderPayloadError } from './providerParsing';
 import { knowledgeCategories, parseSemanticExplanationResponse } from './semanticParsing';
 
-const apiKeySecret = 'codetta.openaiCompatible.apiKey';
+const openAIApiKeySecret = 'codetta.openaiCompatible.apiKey';
+const anthropicApiKeySecret = 'codetta.anthropicCompatible.apiKey';
 
 interface EditorChatModel {
   readonly id: string;
@@ -120,7 +121,7 @@ export class OpenAICompatibleProvider implements ExplanationProvider {
   ) {}
 
   async hasApiKey(): Promise<boolean> {
-    return Boolean(await this.secrets.get(apiKeySecret));
+    return Boolean(await this.secrets.get(openAIApiKeySecret));
   }
 
   async storeApiKey(value: string): Promise<void> {
@@ -128,11 +129,11 @@ export class OpenAICompatibleProvider implements ExplanationProvider {
     if (!trimmed) {
       throw new ProviderError('API Key 不能为空。');
     }
-    await this.secrets.store(apiKeySecret, trimmed);
+    await this.secrets.store(openAIApiKeySecret, trimmed);
   }
 
   async deleteApiKey(): Promise<void> {
-    await this.secrets.delete(apiKeySecret);
+    await this.secrets.delete(openAIApiKeySecret);
   }
 
   async explain(request: ExplanationRequest, signal?: AbortSignal): Promise<readonly Explanation[]> {
@@ -184,7 +185,7 @@ export class OpenAICompatibleProvider implements ExplanationProvider {
   }
 
   private async requireKey(): Promise<string> {
-    const key = await this.secrets.get(apiKeySecret);
+    const key = await this.secrets.get(openAIApiKeySecret);
     if (!key) {
       throw new ProviderError('尚未配置 API Key。请运行“Codetta: Configure AI Provider”。');
     }
@@ -196,19 +197,7 @@ export class OpenAICompatibleProvider implements ExplanationProvider {
     if (!settings.model) {
       throw new ProviderError('模型 ID 不能为空。');
     }
-    let url: URL;
-    try {
-      url = new URL(settings.baseUrl);
-    } catch {
-      throw new ProviderError('Provider Base URL 格式无效。');
-    }
-    const isLocal = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
-    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLocal)) {
-      throw new ProviderError('远程 Provider 必须使用 HTTPS；本机 localhost 可以使用 HTTP。');
-    }
-    if (url.username || url.password || url.search || url.hash) {
-      throw new ProviderError('Provider URL 不应包含账号、密码、查询参数或片段。');
-    }
+    validateBaseUrl(settings.baseUrl);
     return settings;
   }
 
@@ -237,6 +226,134 @@ export class OpenAICompatibleProvider implements ExplanationProvider {
       if (!response.ok) {
         throw new ProviderError(humanizeHttpFailure(response.status, text));
       }
+      try {
+        return JSON.parse(text) as unknown;
+      } catch {
+        throw new ProviderError('AI 返回了无法解析的响应。');
+      }
+    } catch (error) {
+      if (error instanceof ProviderError) throw error;
+      if (controller.signal.aborted) {
+        throw new ProviderError(externalSignal?.aborted ? 'AI 请求已取消。' : 'AI 请求超时，请稍后重试。');
+      }
+      throw new ProviderError(`AI 连接失败：${safeErrorMessage(error)}`);
+    } finally {
+      clearTimeout(timeout);
+      externalSignal?.removeEventListener('abort', abortFromOutside);
+    }
+  }
+}
+
+export interface AnthropicCompatibleSettings {
+  readonly baseUrl: string;
+  readonly model: string;
+  readonly timeoutMs: number;
+}
+
+export class AnthropicCompatibleProvider implements ExplanationProvider {
+  readonly id = 'anthropic-compatible';
+
+  get label(): string {
+    return `Claude · ${this.settings().model || 'Anthropic-compatible'}`;
+  }
+
+  constructor(
+    private readonly secrets: vscode.SecretStorage,
+    private readonly settings: () => AnthropicCompatibleSettings,
+  ) {}
+
+  async hasApiKey(): Promise<boolean> {
+    return Boolean(await this.secrets.get(anthropicApiKeySecret));
+  }
+
+  async storeApiKey(value: string): Promise<void> {
+    const trimmed = value.trim();
+    if (!trimmed) throw new ProviderError('API Key 不能为空。');
+    await this.secrets.store(anthropicApiKeySecret, trimmed);
+  }
+
+  async deleteApiKey(): Promise<void> {
+    await this.secrets.delete(anthropicApiKeySecret);
+  }
+
+  async explain(request: ExplanationRequest, signal?: AbortSignal): Promise<readonly Explanation[]> {
+    const settings = this.validateSettings();
+    const payload = await this.request({
+      model: settings.model,
+      max_tokens: Math.max(900, Math.min(24000, (request.maxExplanations ?? 8) * 180)),
+      temperature: 0.15,
+      system: systemPrompt(request.targetLanguage, request.level, request.depth),
+      messages: [{ role: 'user', content: userPrompt(request) }],
+    }, settings, signal);
+    return parseExplanationResponse(readAnthropicResponseText(payload), request);
+  }
+
+  async testConnection(signal?: AbortSignal): Promise<void> {
+    const settings = this.validateSettings();
+    await this.request({
+      model: settings.model,
+      max_tokens: 8,
+      temperature: 0,
+      system: 'Reply with exactly: OK',
+      messages: [{ role: 'user', content: 'Connection test.' }],
+    }, settings, signal);
+  }
+
+  async enrichProject(request: ProjectAnalysisRequest, signal?: AbortSignal): Promise<ProjectOverview> {
+    const settings = this.validateSettings();
+    const payload = await this.request({
+      model: settings.model,
+      max_tokens: 9000,
+      temperature: 0.1,
+      system: projectSystemPrompt(request.targetLanguage),
+      messages: [{ role: 'user', content: projectUserPrompt(request) }],
+    }, settings, signal);
+    return parseProjectResponse(readAnthropicResponseText(payload), request);
+  }
+
+  private async request(body: unknown, settings: AnthropicCompatibleSettings, signal?: AbortSignal): Promise<unknown> {
+    const key = await this.requireKey();
+    return this.postJson(anthropicMessagesUrl(settings.baseUrl), key, body, settings.timeoutMs, signal);
+  }
+
+  private async requireKey(): Promise<string> {
+    const key = await this.secrets.get(anthropicApiKeySecret);
+    if (!key) throw new ProviderError('尚未配置 Claude / Anthropic API Key。请运行“Codetta: Configure AI Provider”。');
+    return key;
+  }
+
+  private validateSettings(): AnthropicCompatibleSettings {
+    const settings = this.settings();
+    if (!settings.model) throw new ProviderError('模型 ID 不能为空。');
+    validateBaseUrl(settings.baseUrl);
+    return settings;
+  }
+
+  private async postJson(
+    url: string,
+    apiKey: string,
+    body: unknown,
+    timeoutMs: number,
+    externalSignal?: AbortSignal,
+  ): Promise<unknown> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const abortFromOutside = () => controller.abort();
+    externalSignal?.addEventListener('abort', abortFromOutside, { once: true });
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'anthropic-version': '2023-06-01',
+          'x-api-key': apiKey,
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      const text = await response.text();
+      if (!response.ok) throw new ProviderError(humanizeHttpFailure(response.status, text));
       try {
         return JSON.parse(text) as unknown;
       } catch {
@@ -363,6 +480,11 @@ function chatCompletionsUrl(baseUrl: string): string {
   return trimmed.endsWith('/chat/completions') ? trimmed : `${trimmed}/chat/completions`;
 }
 
+function anthropicMessagesUrl(baseUrl: string): string {
+  const trimmed = baseUrl.replace(/\/+$/, '');
+  return trimmed.endsWith('/v1/messages') ? trimmed : `${trimmed}/v1/messages`;
+}
+
 function readResponseText(payload: unknown): string {
   if (!isRecord(payload) || !Array.isArray(payload.choices)) {
     throw new ProviderError('AI 响应缺少 choices。');
@@ -372,6 +494,34 @@ function readResponseText(payload: unknown): string {
     throw new ProviderError('AI 响应缺少文本内容。');
   }
   return first.message.content;
+}
+
+function readAnthropicResponseText(payload: unknown): string {
+  if (!isRecord(payload) || !Array.isArray(payload.content)) {
+    throw new ProviderError('Claude 响应缺少 content。');
+  }
+  const text = payload.content
+    .filter((item): item is Record<string, unknown> => isRecord(item) && item.type === 'text' && typeof item.text === 'string')
+    .map((item) => item.text as string)
+    .join('');
+  if (!text.trim()) throw new ProviderError('Claude 响应缺少文本内容。');
+  return text;
+}
+
+function validateBaseUrl(baseUrl: string): void {
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new ProviderError('Provider Base URL 格式无效。');
+  }
+  const isLocal = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLocal)) {
+    throw new ProviderError('远程 Provider 必须使用 HTTPS；本机 localhost 可以使用 HTTP。');
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new ProviderError('Provider URL 不应包含账号、密码、查询参数或片段。');
+  }
 }
 
 function humanizeHttpFailure(status: number, rawBody: string): string {

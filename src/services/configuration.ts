@@ -15,6 +15,8 @@ export interface ReaderConfiguration extends FilePolicyOptions {
   readonly provider: ProviderId;
   readonly baseUrl: string;
   readonly model: string;
+  readonly anthropicBaseUrl: string;
+  readonly anthropicModel: string;
   readonly timeoutMs: number;
   readonly density: number;
   readonly presentation: 'stacked' | 'inline';
@@ -37,6 +39,8 @@ export function readConfiguration(): ReaderConfiguration {
     provider: config.get<ProviderId>('provider', 'editor-ai'),
     baseUrl: config.get<string>('providerBaseUrl', 'https://api.openai.com/v1').trim(),
     model: config.get<string>('providerModel', 'gpt-4.1-mini').trim(),
+    anthropicBaseUrl: config.get<string>('anthropicBaseUrl', 'https://api.anthropic.com').trim(),
+    anthropicModel: config.get<string>('anthropicModel', 'claude-sonnet-4-6').trim(),
     timeoutMs: Math.max(3_000, Math.min(120_000, config.get<number>('providerTimeoutMs', 30_000))),
     density: Math.max(0.4, Math.min(1.6, config.get<number>('density', 1))),
     presentation: config.get<'stacked' | 'inline'>('presentation', 'stacked'),

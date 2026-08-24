@@ -1,6 +1,6 @@
 # Codetta
 
-> Codetta 1.2.0 automatically explains every safely readable code file and builds a project guide in the native Explorer area. Opening the Codetta Activity Bar view is only needed for advanced settings. Disable the corresponding automatic options if you prefer on-demand use.
+> Codetta 1.2.1 automatically explains every safely readable code file and builds a project guide in the native Explorer area. Opening the Codetta Activity Bar view is only needed for advanced settings. Disable the corresponding automatic options if you prefer on-demand use.
 
 Codetta 是面向 VS Code、Cursor 及兼容编辑器的“沉浸式代码理解层”。它保留原始代码，在值得解释的位置增加简洁的人类语言说明，帮助第一次接触陌生项目的人更快看懂控制流、数据流、框架行为、风险与工程结构。
 
@@ -17,7 +17,7 @@ Codetta never inserts comments into source files. The original code remains the 
 - 当前行或选区即时解释；当前行快捷键为 `Ctrl+Alt+E`（macOS 为 `Cmd+Alt+E`）。
 - 本地生成项目地图：项目类型、入口文件、核心流程、模块、构建/运行命令、关键参数、推荐阅读顺序、不确定项和可跳转证据。
 - 打开工程后，在 VS Code 原生资源管理器区域自动显示文件/文件夹的一行职责与悬停详情。
-- 默认优先使用编辑器已有 AI 生成项目意图、函数职责和数据流解释；也可配置自己的 OpenAI、DeepSeek、Qwen 或切回完全离线的本地结构模式。
+- 默认优先使用编辑器已有 AI 生成项目意图、函数职责和数据流解释；也可配置自己的 OpenAI、DeepSeek、Qwen、Claude / Anthropic-compatible 服务，或切回完全离线的本地结构模式。
 - 解释语言支持简体中文、English、繁體中文、日本語、한국어、Español、Français、Deutsch，以及跟随编辑器。
 - 深色、浅色、自动外观，以及 Rose、Lilac、Azure、Neutral 四组强调色。
 
@@ -27,7 +27,7 @@ Codetta never inserts comments into source files. The original code remains the 
 
 > Windows 用户不要在文件资源管理器里双击 `.vsix`。双击通常会打开 Visual Studio 的 VSIX Installer，而 Codetta 是 VS Code / Cursor 扩展。请在编辑器内安装，或使用下方命令行方法。
 
-1. 下载 `codetta-1.2.0.vsix`。
+1. 下载 `codetta-1.2.1.vsix`。
 2. 在编辑器的扩展页面打开 `…` 菜单。
 3. 选择 **Install from VSIX… / 从 VSIX 安装…**。
 4. 安装完成后重新加载编辑器。
@@ -35,7 +35,7 @@ Codetta never inserts comments into source files. The original code remains the 
 也可以在 PowerShell 中运行：
 
 ```powershell
-code --install-extension ".\codetta-1.2.0.vsix" --force
+code --install-extension ".\codetta-1.2.1.vsix" --force
 ```
 
 完整的安装部署、首次配置、功能使用、升级卸载和故障排查统一见 [用户使用手册](用户使用手册.md)。安装后也可以在命令面板运行 **Codetta: Open User Guide**。
@@ -61,6 +61,8 @@ code --install-extension ".\codetta-1.2.0.vsix" --force
 ### 自带密钥（BYOK）
 
 运行 **Codetta: Configure AI Provider**，选择 OpenAI、DeepSeek、Qwen 或自定义 OpenAI-compatible 服务。API Key 保存在编辑器的 Secret Storage（系统保护的秘密存储）中，不会写入项目文件或普通设置。
+
+Claude 官方 API 或 Claude Code 中转应选择独立的 **Claude / Anthropic API** 入口；它使用 Anthropic Messages API，并与 OpenAI-compatible Key 分开保存。第三方中转能够接触发送给它的请求内容，请只使用你信任的服务。
 
 只有在用户明确选择外部服务后，Codetta 才可能发送当前需要解释的有限代码上下文。项目地图首次使用外部 AI 增强时还会单独请求同意；拒绝后仍会保留已经完成的本地项目地图。
 

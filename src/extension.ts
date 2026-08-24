@@ -9,7 +9,7 @@ import { readConfiguration, workspaceIdentity } from './services/configuration';
 import { FilePolicyStore, policyExtension } from './services/filePolicy';
 import { PreferenceStore, type PreferenceContext } from './services/preferences';
 import { providerPresets } from './services/providerPresets';
-import { EditorAIProvider, OpenAICompatibleProvider, ProviderError } from './services/providers';
+import { AnthropicCompatibleProvider, EditorAIProvider, OpenAICompatibleProvider, ProviderError } from './services/providers';
 import { LocalExplanationProvider } from './services/localProvider';
 import { DashboardProvider } from './ui/dashboard';
 import { ProjectMapProvider } from './ui/projectMap';
@@ -38,8 +38,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const config = readConfiguration();
     return { baseUrl: config.baseUrl, model: config.model, timeoutMs: config.timeoutMs };
   });
+  const anthropicProvider = new AnthropicCompatibleProvider(context.secrets, () => {
+    const config = readConfiguration();
+    return { baseUrl: config.anthropicBaseUrl, model: config.anthropicModel, timeoutMs: config.timeoutMs };
+  });
   const providers = new Map<string, ExplanationProvider>([
-    [localProvider.id, localProvider], [editorAIProvider.id, editorAIProvider], [openAIProvider.id, openAIProvider],
+    [localProvider.id, localProvider], [editorAIProvider.id, editorAIProvider],
+    [openAIProvider.id, openAIProvider], [anthropicProvider.id, anthropicProvider],
   ]);
   const providerFor = (id: string): ExplanationProvider => {
     const aiSelectionIsExplicit = context.globalState.get<boolean>(onboardingCompleteKey, false)
@@ -127,11 +132,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   register(context, 'codetta.selectAccent', selectAccent);
   register(context, 'codetta.resetPreferences', () => resetPreferences(preferences));
   register(context, 'codetta.openPreferences', () => openPreferences(preferences));
-  register(context, 'codetta.configureProvider', () => configureProvider(context, editorAIProvider, openAIProvider));
+  register(context, 'codetta.configureProvider', () => configureProvider(context, editorAIProvider, openAIProvider, anthropicProvider));
   register(context, 'codetta.testConnection', () => testConnection(providerFor(readConfiguration().provider)));
   register(context, 'codetta.deleteApiKey', async () => {
-    await openAIProvider.deleteApiKey();
-    void vscode.window.showInformationMessage('Codetta 已从 Secret Storage 删除 BYOK API Key。');
+    const selected = await vscode.window.showQuickPick([
+      { label: 'OpenAI-compatible Key', provider: openAIProvider },
+      { label: 'Claude / Anthropic-compatible Key', provider: anthropicProvider },
+    ], { title: '选择要从 VS Code Secret Storage 删除的凭据' });
+    if (!selected) return;
+    await selected.provider.deleteApiKey();
+    void vscode.window.showInformationMessage(`Codetta 已安全删除 ${selected.label}。`);
   });
   register(context, 'codetta.generateOverview', () => generateOverview(context, scanner, dashboard, projectMap, providerFor, false));
   register(context, 'codetta.refreshProjectMap', () => generateOverview(context, scanner, dashboard, projectMap, providerFor, false));
@@ -146,7 +156,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const guide = vscode.Uri.joinPath(context.extensionUri, '用户使用手册.md');
     await vscode.commands.executeCommand('markdown.showPreview', guide);
   });
-  register(context, 'codetta.runOnboarding', () => runOnboarding(context, editorAIProvider, openAIProvider));
+  register(context, 'codetta.runOnboarding', () => runOnboarding(context, editorAIProvider, openAIProvider, anthropicProvider));
   register(context, 'codetta.quickActions', quickActions);
 
   const savedOverview = context.workspaceState.get<ProjectOverview>('codetta.projectOverview.v2');
@@ -156,7 +166,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   if (readConfiguration().autoProjectOverview) {
     void generateOverview(context, scanner, dashboard, projectMap, providerFor, true);
   }
-  void offerOnboarding(context, editorAIProvider, openAIProvider);
+  void offerOnboarding(context, editorAIProvider, openAIProvider, anthropicProvider);
 }
 
 export function deactivate(): void {}
@@ -251,11 +261,16 @@ async function generateOverview(
   }
 }
 
-async function offerOnboarding(context: vscode.ExtensionContext, editorAI: EditorAIProvider, byok: OpenAICompatibleProvider): Promise<void> {
+async function offerOnboarding(
+  context: vscode.ExtensionContext,
+  editorAI: EditorAIProvider,
+  byok: OpenAICompatibleProvider,
+  anthropic: AnthropicCompatibleProvider,
+): Promise<void> {
   if (context.globalState.get<boolean>(onboardingCompleteKey, false) || context.globalState.get<boolean>(onboardingPromptedKey, false)) return;
   await context.globalState.update(onboardingPromptedKey, true);
   const choice = await vscode.window.showInformationMessage('欢迎使用 Codetta。用不到一分钟设置解释程度、语言和 AI。', '开始设置', '稍后');
-  const configured = choice === '开始设置' ? await runOnboarding(context, editorAI, byok) : false;
+  const configured = choice === '开始设置' ? await runOnboarding(context, editorAI, byok, anthropic) : false;
   if (!configured) {
     await vscode.workspace.getConfiguration('codetta').update('provider', 'local', vscode.ConfigurationTarget.Global);
     if (choice === '稍后') {
@@ -264,7 +279,12 @@ async function offerOnboarding(context: vscode.ExtensionContext, editorAI: Edito
   }
 }
 
-async function runOnboarding(context: vscode.ExtensionContext, editorAI: EditorAIProvider, byok: OpenAICompatibleProvider): Promise<boolean> {
+async function runOnboarding(
+  context: vscode.ExtensionContext,
+  editorAI: EditorAIProvider,
+  byok: OpenAICompatibleProvider,
+  anthropic: AnthropicCompatibleProvider,
+): Promise<boolean> {
   const level = await vscode.window.showQuickPick(([1, 2, 3, 4, 5] as ReaderLevel[]).map((value) => ({
     label: `L${value} · ${levelLabels[value].zh}`, description: value === 4 ? '推荐给第一次阅读陌生项目的用户' : levelLabels[value].en, value,
   })), { title: 'Codetta 设置 1/3 · 你希望解释到什么程度？', placeHolder: '随时可以更改，L4 是新手友好的默认值。' });
@@ -275,7 +295,7 @@ async function runOnboarding(context: vscode.ExtensionContext, editorAI: EditorA
   if (!language) return false;
   await vscode.workspace.getConfiguration('codetta').update('explanationLanguage', language, vscode.ConfigurationTarget.Global);
 
-  const choices: Array<{ label: string; description: string; detail?: string; value: ProviderId | 'byok' }> = [];
+  const choices: Array<{ label: string; description: string; detail?: string; value: ProviderId | 'byok' | 'anthropic' }> = [];
   if (editorAI.isAvailable()) {
     choices.push({
       label: '$(sparkle) 使用编辑器已有 AI（推荐）',
@@ -291,6 +311,12 @@ async function runOnboarding(context: vscode.ExtensionContext, editorAI: EditorA
     value: 'byok',
   });
   choices.push({
+    label: '配置 Claude / Anthropic API',
+    description: 'Anthropic 官方 API 或兼容的 Claude Code 中转服务。',
+    detail: 'Key 只进入 VS Code Secret Storage；请仅使用你信任的服务商。',
+    value: 'anthropic',
+  });
+  choices.push({
     label: '暂时使用本地结构模式',
     description: '完全离线，但更偏结构、语法和工程风险，项目意图能力有限。',
     value: 'local',
@@ -302,6 +328,9 @@ async function runOnboarding(context: vscode.ExtensionContext, editorAI: EditorA
   if (!selected) return false;
   if (selected.value === 'byok') {
     const configured = await configureByok(byok, context);
+    if (!configured) return false;
+  } else if (selected.value === 'anthropic') {
+    const configured = await configureAnthropic(anthropic, context);
     if (!configured) return false;
   } else if (selected.value === 'editor-ai') {
     try {
@@ -319,21 +348,35 @@ async function runOnboarding(context: vscode.ExtensionContext, editorAI: EditorA
   return true;
 }
 
-async function configureProvider(context: vscode.ExtensionContext, editorAI: EditorAIProvider, byok: OpenAICompatibleProvider): Promise<void> {
+async function configureProvider(
+  context: vscode.ExtensionContext,
+  editorAI: EditorAIProvider,
+  byok: OpenAICompatibleProvider,
+  anthropic: AnthropicCompatibleProvider,
+): Promise<void> {
   const current = readConfiguration().provider;
-  const choices: Array<{ label: string; description: string; value: ProviderId | 'byok' | 'delete-key' }> = [];
+  const choices: Array<{ label: string; description: string; value: ProviderId | 'byok' | 'anthropic' | 'delete-openai-key' | 'delete-anthropic-key' }> = [];
   if (editorAI.isAvailable()) choices.push({ label: `${current === 'editor-ai' ? '$(check) ' : ''}Editor AI（推荐）`, description: '使用编辑器向扩展开放的模型能力，解释项目意图和数据流。', value: 'editor-ai' });
   choices.push({ label: `${current === 'openai-compatible' ? '$(check) ' : ''}自己的 AI（BYOK）`, description: 'OpenAI-compatible API，模型费用由服务商账户承担。', value: 'byok' });
+  choices.push({ label: `${current === 'anthropic-compatible' ? '$(check) ' : ''}Claude / Anthropic API`, description: 'Anthropic 官方 API 或兼容的 Claude Code 中转服务。', value: 'anthropic' });
   choices.push({ label: `${current === 'local' ? '$(check) ' : ''}本地结构模式`, description: '完全离线；项目意图能力有限，主要作为隐私和故障降级。', value: 'local' });
-  if (await byok.hasApiKey()) choices.push({ label: '$(trash) 删除已保存的 BYOK Key', description: '只删除 Secret Storage 中的 Key。', value: 'delete-key' });
+  if (await byok.hasApiKey()) choices.push({ label: '$(trash) 删除 OpenAI-compatible Key', description: '只删除 Secret Storage 中的对应 Key。', value: 'delete-openai-key' });
+  if (await anthropic.hasApiKey()) choices.push({ label: '$(trash) 删除 Claude / Anthropic Key', description: '只删除 Secret Storage 中的对应 Key。', value: 'delete-anthropic-key' });
   const selected = await vscode.window.showQuickPick(choices, { title: 'Codetta AI Provider' });
   if (!selected) return;
-  if (selected.value === 'delete-key') {
+  if (selected.value === 'delete-openai-key') {
     await byok.deleteApiKey();
     if (current === 'openai-compatible') await vscode.workspace.getConfiguration('codetta').update('provider', 'local', vscode.ConfigurationTarget.Global);
     void vscode.window.showInformationMessage('已安全删除 BYOK API Key，并在必要时切回本地模式。');
+  } else if (selected.value === 'delete-anthropic-key') {
+    await anthropic.deleteApiKey();
+    if (current === 'anthropic-compatible') await vscode.workspace.getConfiguration('codetta').update('provider', 'local', vscode.ConfigurationTarget.Global);
+    void vscode.window.showInformationMessage('已安全删除 Claude / Anthropic API Key，并在必要时切回本地模式。');
   } else if (selected.value === 'byok') {
     const configured = await configureByok(byok, context);
+    if (configured) void vscode.commands.executeCommand('codetta.refreshProjectMap');
+  } else if (selected.value === 'anthropic') {
+    const configured = await configureAnthropic(anthropic, context);
     if (configured) void vscode.commands.executeCommand('codetta.refreshProjectMap');
   } else if (selected.value === 'editor-ai') {
     try {
@@ -346,6 +389,76 @@ async function configureProvider(context: vscode.ExtensionContext, editorAI: Edi
   } else {
     await vscode.workspace.getConfiguration('codetta').update('provider', 'local', vscode.ConfigurationTarget.Global);
     void vscode.window.showInformationMessage('已切换为本地模式；代码不会发送到外部 AI。');
+  }
+}
+
+async function configureAnthropic(provider: AnthropicCompatibleProvider, context?: vscode.ExtensionContext): Promise<boolean> {
+  const existing = readConfiguration();
+  const service = await vscode.window.showQuickPick([
+    {
+      label: 'Anthropic 官方 API',
+      description: 'https://api.anthropic.com · claude-sonnet-4-6',
+      baseUrl: 'https://api.anthropic.com',
+      model: 'claude-sonnet-4-6',
+      custom: false,
+    },
+    {
+      label: 'Claude Code 中转 / 其他 Anthropic-compatible',
+      description: '手动填写服务商给出的 Base URL 和模型 ID',
+      baseUrl: existing.anthropicBaseUrl,
+      model: existing.anthropicModel,
+      custom: true,
+    },
+  ], {
+    title: 'Codetta Claude API 设置 1/4 · 选择服务类型',
+    placeHolder: '第三方中转能看到发送给它的代码片段，请只使用你信任的服务。',
+  });
+  if (!service) return false;
+  let baseUrl = service.baseUrl;
+  let model = service.model;
+  if (service.custom) {
+    const customBaseUrl = await vscode.window.showInputBox({
+      title: 'Codetta Claude API 设置 2/4 · Base URL',
+      value: baseUrl,
+      prompt: '填写服务商给出的根地址；Codetta 会自动调用 /v1/messages。远程地址必须使用 HTTPS。',
+      ignoreFocusOut: true,
+      validateInput: (value) => validateProviderUrl(value),
+    });
+    if (customBaseUrl === undefined) return false;
+    const customModel = await vscode.window.showInputBox({
+      title: 'Codetta Claude API 设置 3/4 · 模型 ID',
+      value: model,
+      prompt: '填写服务商明确支持的 Claude 模型 ID。',
+      ignoreFocusOut: true,
+      validateInput: (value) => value.trim() ? undefined : '模型 ID 不能为空。',
+    });
+    if (customModel === undefined) return false;
+    baseUrl = customBaseUrl;
+    model = customModel;
+  }
+  const apiKey = await vscode.window.showInputBox({
+    title: service.custom ? 'Codetta Claude API 设置 4/4 · API Key' : 'Codetta Claude API 设置 2/2 · API Key',
+    password: true,
+    prompt: 'Key 只保存到 VS Code Secret Storage，不写入设置、项目文件、日志或 Git；留空会保留已有 Key。',
+    ignoreFocusOut: true,
+  });
+  if (apiKey === undefined) return false;
+  if (apiKey.trim()) await provider.storeApiKey(apiKey);
+  else if (!(await provider.hasApiKey())) {
+    void vscode.window.showWarningMessage('尚未保存 Claude / Anthropic API Key，配置没有生效。');
+    return false;
+  }
+  const config = vscode.workspace.getConfiguration('codetta');
+  await config.update('anthropicBaseUrl', baseUrl.trim(), vscode.ConfigurationTarget.Global);
+  await config.update('anthropicModel', model.trim(), vscode.ConfigurationTarget.Global);
+  try {
+    await testConnection(provider, false);
+    await config.update('provider', 'anthropic-compatible', vscode.ConfigurationTarget.Global);
+    if (context) await offerAutomaticProjectConsent(context, provider);
+    void vscode.window.showInformationMessage(`Claude 连接成功，当前模型：${model.trim()}。`);
+    return true;
+  } catch {
+    return false;
   }
 }
 

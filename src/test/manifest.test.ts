@@ -16,13 +16,13 @@ test('release manifest exposes one dashboard and all provider modes without dupl
   const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as Manifest;
   const contributions = manifest.contributes?.commands ?? [];
   const commands = contributions.map((item) => item.command).filter(Boolean);
-  assert.equal(manifest.version, '1.2.0');
+  assert.equal(manifest.version, '1.2.1');
   assert.equal(new Set(commands).size, commands.length);
   assert.ok(contributions.every((item) => item.category === 'Codetta'));
   assert.ok(contributions.every((item) => !item.title?.startsWith('Codetta:')));
   assert.deepEqual(manifest.contributes?.views?.codetta, [{ id: 'codetta.dashboard', name: 'Code Understanding', type: 'webview' }]);
   assert.deepEqual(manifest.contributes?.views?.explorer, [{ id: 'codetta.projectMap', name: 'Codetta 项目导览', when: 'workspaceFolderCount > 0', visibility: 'visible' }]);
-  assert.deepEqual(manifest.contributes?.configuration?.properties?.['codetta.provider']?.enum, ['local', 'editor-ai', 'openai-compatible']);
+  assert.deepEqual(manifest.contributes?.configuration?.properties?.['codetta.provider']?.enum, ['local', 'editor-ai', 'openai-compatible', 'anthropic-compatible']);
   assert.equal(manifest.contributes?.configuration?.properties?.['codetta.provider']?.default, 'editor-ai');
   assert.equal(manifest.contributes?.configuration?.properties?.['codetta.autoExplainAll']?.default, true);
   assert.equal(manifest.contributes?.configuration?.properties?.['codetta.autoProjectOverview']?.default, true);
@@ -62,6 +62,7 @@ test('beginner user guide stays discoverable and covers the release-critical wor
   assert.match(guide, /默认全部自动讲解/);
   assert.match(guide, /Editor AI/);
   assert.match(guide, /BYOK/);
+  assert.match(guide, /Claude \/ Anthropic/);
   assert.match(guide, /打开代码后没有解释/);
   assert.match(guide, /隐私、数据和费用/);
   assert.doesNotMatch(ignore, /^用户使用手册\.md$/m);

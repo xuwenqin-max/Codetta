@@ -1,6 +1,6 @@
 export type ReaderLevel = 1 | 2 | 3 | 4 | 5;
 export type ExplanationDepth = 1 | 2 | 3;
-export type ProviderId = 'local' | 'editor-ai' | 'openai-compatible';
+export type ProviderId = 'local' | 'editor-ai' | 'openai-compatible' | 'anthropic-compatible';
 
 export type KnowledgeCategory =
   | 'syntax'

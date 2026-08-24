@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+
+- Added a dedicated Claude / Anthropic-compatible provider using the Anthropic Messages API instead of incorrectly routing Claude Code relay credentials through OpenAI-compatible endpoints.
+- Added separate encrypted Secret Storage for Anthropic credentials, validated HTTPS endpoints, configurable Claude model IDs, connection testing and independent key deletion.
+- Updated onboarding, provider selection, settings and the single bundled user manual with official-Anthropic and third-party-relay guidance.
+
 ## 1.2.0
 
 - Automatic explanations now start independently at extension activation and every active-file change; opening the Codetta Activity Bar view is never a trigger requirement.
